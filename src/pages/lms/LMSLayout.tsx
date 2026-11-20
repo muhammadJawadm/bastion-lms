@@ -85,7 +85,7 @@ function SidebarContent({
   const initials = getInitials(userName);
 
   return (
-    <div className="flex flex-col h-full bg-[#0F1C2E]">
+    <div className="flex flex-col h-full bg-[#0F1C2E]" >
       {/* Logo — single lockup: collapse toggle + icon badge + live text, no duplicated marks */}
       <div className={cn("py-5 border-b border-white/10", collapsed ? "px-3" : "px-5")}>
         <div className={cn("flex items-center", collapsed ? "justify-center gap-1.5" : "gap-10")}>

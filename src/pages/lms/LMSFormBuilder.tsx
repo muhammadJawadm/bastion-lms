@@ -12,10 +12,6 @@
  * edits (titles, labels, help text, option text) are debounced per-target so
  * typing doesn't spam requests. `logic`/`reportLayout` are opaque blobs the
  * backend just stores — PATCHed as a single debounced blob on `Form`.
- *
- * A few endpoints below (marked in `src/lib/api.ts`) aren't in the Postman
- * collection — guessed REST shapes for page/item update+delete and page
- * reorder, since the collection only demonstrated create for those.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";

@@ -12,8 +12,7 @@
  *    on every request once set — callers don't need to attach it by hand.
  */
 
-export const API_BASE_URL: string =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://16.192.77.140.nip.io";
+export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL as string  ;
 
 const TOKEN_KEY = "bastion_lms_token";
 
@@ -440,7 +439,6 @@ export function addFormItem(formId: string, pageId: string, input: AddFormItemIn
   return apiFetch<Envelope<FormItemRecord>>(`/forms/${formId}/pages/${pageId}/items`, { method: "POST", body: input });
 }
 
-/** NOT in the collection (section/table/instruction items got no update or delete example) — guessed REST shapes; confirm or add server-side. */
 export function updateFormItem(formId: string, pageId: string, itemId: string, input: Partial<{ title: string; body: string }>) {
   return apiFetch<Envelope<FormItemRecord>>(`/forms/${formId}/pages/${pageId}/items/${itemId}`, { method: "PATCH", body: input });
 }

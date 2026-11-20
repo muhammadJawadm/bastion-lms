@@ -194,7 +194,7 @@ function PlatformAdminDashboard() {
             { label: "Add Client", href: "/lms/admin/companies", icon: Building2 },
             { label: "Build a Course", href: "/lms/builder", icon: Plus },
             { label: "Course Library", href: "/lms/courses", icon: BookOpen },
-            { label: "Run Report", href: "/lms/reports", icon: TrendingUp },
+            // { label: "Run Report", href: "/lms/reports", icon: TrendingUp },
           ].map((action) => {
             const Icon = action.icon;
             return (
@@ -396,7 +396,7 @@ function ClientAdminDashboard() {
             { label: "Assign Training", href: "/lms/assignments", icon: BookOpen },
             { label: "Add Employees", href: "/lms/employees", icon: Users },
             { label: "Build a Course", href: "/lms/builder", icon: Plus },
-            { label: "Run Report", href: "/lms/reports", icon: TrendingUp },
+            // { label: "Run Report", href: "/lms/reports", icon: TrendingUp },
           ].map((action) => {
             const Icon = action.icon;
             return (
