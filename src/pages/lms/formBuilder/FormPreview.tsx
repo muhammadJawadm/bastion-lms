@@ -42,6 +42,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
   const logic = (form.logic as LogicRule[] | undefined) ?? [];
   const [currentPageId, setCurrentPageId] = useState(pages[0]?._id ?? "");
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [missingRequired, setMissingRequired] = useState<Set<string>>(new Set());
 
   const currentPageIndex = pages.findIndex((p) => p._id === currentPageId);
   const currentPage = pages[currentPageIndex] ?? pages[0];
@@ -77,7 +78,30 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
     return null;
   };
 
+  /** Required, visible (not logic-hidden) fields on a page with no answer yet. */
+  const findMissingRequired = (page: typeof currentPage): string[] => {
+    if (!page) return [];
+    const missing: string[] = [];
+    for (const item of page.items) {
+      if (item.kind !== "section") continue;
+      for (const field of item.fields) {
+        if (hidden.has(field._id)) continue;
+        if (!field.required) continue;
+        if (!(answers[field._id] ?? "").trim()) missing.push(field._id);
+      }
+    }
+    return missing;
+  };
+
   const handleNext = () => {
+    const missing = findMissingRequired(currentPage);
+    if (missing.length > 0) {
+      setMissingRequired(new Set(missing));
+      toast.error("Answer all required questions before continuing.");
+      return;
+    }
+    setMissingRequired(new Set());
+
     const skipTarget = findSkipTarget();
     if (skipTarget) { setCurrentPageId(skipTarget); return; }
     const next = pages[currentPageIndex + 1];
@@ -87,6 +111,14 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
 
   const setAnswer = (fieldId: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [fieldId]: value }));
+    if (value.trim()) {
+      setMissingRequired((prev) => {
+        if (!prev.has(fieldId)) return prev;
+        const next = new Set(prev);
+        next.delete(fieldId);
+        return next;
+      });
+    }
     // Surface "notify" rules as a one-off toast, matching this app's pattern
     // of simulating notifications rather than sending real ones.
     for (const rule of logic) {
@@ -100,6 +132,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
     if (hidden.has(field._id)) return null;
     const options = resolveOptions(field, answerSets);
     const isFlagged = flagged.has(field._id);
+    const isMissing = missingRequired.has(field._id);
 
     let control: React.ReactNode;
     switch (field.type) {
@@ -179,13 +212,14 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
     }
 
     return (
-      <div key={field._id} className="space-y-1.5">
+      <div key={field._id} className={cn("space-y-1.5 rounded-lg", isMissing && "ring-2 ring-red-400 ring-offset-2 p-2 -m-2")}>
         <label className="text-xs font-display font-bold text-gray-600 flex items-center gap-1.5">
           {field.label}{field.required && <span className="text-red-500">*</span>}
           {isFlagged && <span className="text-[10px] text-red-500 font-body flex items-center gap-0.5"><AlertTriangle size={10} />Flagged</span>}
         </label>
         {field.helpText && <p className="text-[11px] text-gray-400">{field.helpText}</p>}
         {control}
+        {isMissing && <p className="text-[11px] text-red-500 font-semibold flex items-center gap-1"><AlertTriangle size={11} />This question is required.</p>}
         {followups.has(field._id) && (
           <Input placeholder="Follow-up details required…" className="text-sm mt-1 border-amber-300" />
         )}
@@ -262,7 +296,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
           <div className="border-t border-gray-100 px-6 py-4 flex items-center justify-between bg-gray-50">
             <button
               disabled={currentPageIndex === 0}
-              onClick={() => { const prev = pages[currentPageIndex - 1]; if (prev) setCurrentPageId(prev._id); }}
+              onClick={() => { const prev = pages[currentPageIndex - 1]; if (prev) { setCurrentPageId(prev._id); setMissingRequired(new Set()); } }}
               className="text-sm font-display font-bold text-gray-500 hover:text-gray-700 disabled:opacity-30"
             >
               ← Previous

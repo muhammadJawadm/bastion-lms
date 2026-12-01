@@ -653,7 +653,8 @@ export interface CompanyRecord {
   logoUrl?: string;
   primaryColor?: string;
   accentColor?: string;
-  notifications?: Partial<CompanyNotificationPrefs>;
+  /** Backend's real field name — confirmed via Postman; `notifications` does not exist on the response. */
+  notificationPreferences?: Partial<CompanyNotificationPrefs>;
   [key: string]: unknown;
 }
 

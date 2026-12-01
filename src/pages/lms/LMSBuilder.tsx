@@ -1548,14 +1548,6 @@ export default function LMSBuilder() {
                     <Smartphone size={12} />Mobile
                   </button>
                 </div>
-                <Button
-                  size="sm"
-                  className="bg-[#0047AB] hover:bg-[#1565C0] text-white font-display font-bold text-xs tracking-widest uppercase shrink-0"
-                  onClick={handleSaveLesson}
-                  disabled={isSaving}
-                >
-                  {isSaving ? <Loader2 size={12} className="animate-spin mr-1" /> : <Save size={12} className="mr-1" />}Save
-                </Button>
               </div>
 
               {/* Page navigation tabs — drag to reorder (mouse or keyboard) */}
@@ -1839,8 +1831,18 @@ export default function LMSBuilder() {
       {showPreview && (
         <CoursePreview
           courseName={course.title}
-          lessonTitle={activeLesson?.title ?? "Course Preview"}
-          blocks={blocks}
+          lessons={allLessons.map((l) => ({
+            id: l.id,
+            title: l.title,
+            // The lesson currently open in the editor uses the live (possibly
+            // unsaved) `blocks` state; every other lesson uses its last-saved blocks.
+            blocks: (l.id === activeLesson?.id ? blocks : l.blocks ?? []).map((b) => ({
+              id: "id" in b ? b.id : b._id,
+              type: b.type,
+              data: b.data,
+            })),
+          }))}
+          initialLessonId={activeLesson?.id ?? allLessons[0]?.id ?? ""}
           isDirty={isDirty}
           onClose={() => setShowPreview(false)}
         />

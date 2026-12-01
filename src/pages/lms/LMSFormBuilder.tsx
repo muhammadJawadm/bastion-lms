@@ -1108,7 +1108,6 @@ function AnswerSetsDrawer({ answerSets, onClose, onRefresh }: {
         <div className="p-6 border-b border-gray-100">
           <div className="flex items-center justify-between mb-1">
             <span className="font-display font-bold text-[#0F1C2E] text-lg uppercase">Answer Sets</span>
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={16} /></button>
           </div>
           <p className="text-xs text-gray-400">Reusable, org-wide choice lists. Changes apply to forms using them going forward — already-submitted responses keep their original answers.</p>
         </div>

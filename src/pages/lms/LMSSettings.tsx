@@ -110,7 +110,7 @@ function toBrandingForm(c: CompanyRecord): BrandingForm {
 }
 
 function toNotificationsForm(c: CompanyRecord): CompanyNotificationPrefs {
-  return { ...DEFAULT_NOTIFICATIONS, ...(c.notifications ?? {}) };
+  return { ...DEFAULT_NOTIFICATIONS, ...(c.notificationPreferences ?? {}) };
 }
 
 export default function LMSSettings() {
@@ -242,10 +242,11 @@ export default function LMSSettings() {
         if (prefs[key] !== prefsSaved[key]) changed[key] = prefs[key];
       });
       const res = await updateCompanyNotifications(effectiveCompanyId, changed);
-      const n = toNotificationsForm(res.data);
       setCompanyRecord(res.data);
-      setPrefs(n);
-      setPrefsSaved(n);
+      // Trust the values we just sent rather than re-deriving from the PATCH
+      // response — keeps this resilient to any future shape mismatch between
+      // what we read on GET (`notificationPreferences`) and what PATCH echoes back.
+      setPrefsSaved(prefs);
       toast.success("Notification preferences saved");
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Couldn't save notification preferences.");

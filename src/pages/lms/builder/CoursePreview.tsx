@@ -5,20 +5,44 @@ import { useState } from "react";
 import { Monitor, Tablet, Smartphone, X, Shield, CheckCircle, AlertTriangle, Info, Lightbulb, FileText, Package, CheckSquare, PenLine, ThumbsUp, FileCheck, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { DraftBlock, PreviewDevice, TextBlockData, VideoBlockData, ImageBlockData, PdfBlockData, ResourceBlockData, ChecklistBlockData, AcknowledgmentBlockData, PolicyAckBlockData, CalloutBlockData, WarningBlockData, SafetyTipBlockData, QuizQuestionBlockData, CanvasSlideData, CanvasElement, FillInTheBlankData, DragDropData } from "./types";
+import type { PreviewDevice, TextBlockData, VideoBlockData, ImageBlockData, PdfBlockData, ResourceBlockData, ChecklistBlockData, AcknowledgmentBlockData, PolicyAckBlockData, CalloutBlockData, WarningBlockData, SafetyTipBlockData, QuizQuestionBlockData, CanvasSlideData, CanvasElement, FillInTheBlankData, DragDropData } from "./types";
 import { FillInTheBlankViewer, DragDropViewer } from "./InteractiveQuestions";
+
+/** Minimal shape `PreviewBlock` needs — works for both live `DraftBlock[]` (the lesson being edited) and plain saved `LessonBlock[]` (every other lesson). */
+export interface PreviewBlockLike {
+  id: string;
+  type: string;
+  data: unknown;
+}
+
+export interface PreviewLesson {
+  id: string;
+  title: string;
+  blocks: PreviewBlockLike[];
+}
 
 interface CoursePreviewProps {
   courseName: string;
-  lessonTitle: string;
-  blocks: DraftBlock[];
-  /** True when the lesson has unsaved edits — shows a "may not reflect the latest change" banner. */
+  /** Every lesson in the course, in learner playback order. */
+  lessons: PreviewLesson[];
+  /** Which lesson to open on first render — usually whichever lesson was active in the editor. */
+  initialLessonId: string;
+  /** True when the active lesson has unsaved edits — shows a "may not reflect the latest change" banner. */
   isDirty?: boolean;
   onClose: () => void;
 }
 
-export function CoursePreview({ courseName, lessonTitle, blocks, isDirty, onClose }: CoursePreviewProps) {
+export function CoursePreview({ courseName, lessons, initialLessonId, isDirty, onClose }: CoursePreviewProps) {
   const [device, setDevice] = useState<PreviewDevice>("desktop");
+  const [currentLessonId, setCurrentLessonId] = useState(initialLessonId);
+
+  const currentIndex = Math.max(0, lessons.findIndex((l) => l.id === currentLessonId));
+  const currentLesson = lessons[currentIndex];
+  const canGoPrev = currentIndex > 0;
+  const canGoNext = currentIndex < lessons.length - 1;
+
+  const goToPrev = () => { if (canGoPrev) setCurrentLessonId(lessons[currentIndex - 1].id); };
+  const goToNext = () => { if (canGoNext) setCurrentLessonId(lessons[currentIndex + 1].id); };
 
   const deviceFrames: { id: PreviewDevice; label: string; icon: React.ReactNode; width: string }[] = [
     { id: "desktop", label: "Desktop", icon: <Monitor size={16} />, width: "w-full max-w-4xl" },
@@ -34,7 +58,10 @@ export function CoursePreview({ courseName, lessonTitle, blocks, isDirty, onClos
           <Shield size={18} className="text-[#1E90FF]" />
           <span className="text-white font-display font-bold text-sm">Preview Mode</span>
           <span className="text-white/40 text-sm font-body">—</span>
-          <span className="text-white/70 text-sm font-body">{courseName} / {lessonTitle}</span>
+          <span className="text-white/70 text-sm font-body">{courseName} / {currentLesson?.title ?? "Course Preview"}</span>
+          {lessons.length > 0 && (
+            <span className="text-white/40 text-xs font-body">Lesson {currentIndex + 1} of {lessons.length}</span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -101,19 +128,19 @@ export function CoursePreview({ courseName, lessonTitle, blocks, isDirty, onClos
                 <span className="text-blue-200 text-xs font-body">{courseName}</span>
               </div>
               <h1 className={cn("text-white font-display font-bold", device === "mobile" ? "text-lg" : "text-xl")}>
-                {lessonTitle}
+                {currentLesson?.title ?? "Course Preview"}
               </h1>
             </div>
 
             {/* Lesson content */}
             <div className={cn("space-y-4 py-6", device === "mobile" ? "px-4" : "px-8")}>
-              {blocks.length === 0 ? (
+              {!currentLesson || currentLesson.blocks.length === 0 ? (
                 <div className="text-center py-12 text-gray-400">
                   <p className="font-body text-sm">No content blocks yet.</p>
                   <p className="font-body text-xs mt-1">Add blocks in the editor to see them here.</p>
                 </div>
               ) : (
-                blocks.map(block => (
+                currentLesson.blocks.map(block => (
                   <PreviewBlock key={block.id} block={block} device={device} />
                 ))
               )}
@@ -121,9 +148,18 @@ export function CoursePreview({ courseName, lessonTitle, blocks, isDirty, onClos
 
             {/* Navigation footer */}
             <div className="border-t border-gray-100 px-6 py-4 flex items-center justify-between bg-gray-50">
-              <button className="text-sm font-display font-bold text-gray-500 hover:text-gray-700">← Previous</button>
-              <button className="px-6 py-2 bg-[#0047AB] hover:bg-[#1565C0] text-white text-sm font-display font-bold rounded-lg transition-colors">
-                Next Lesson →
+              <button
+                disabled={!canGoPrev}
+                onClick={goToPrev}
+                className="text-sm font-display font-bold text-gray-500 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:text-gray-500"
+              >
+                ← Previous
+              </button>
+              <button
+                onClick={canGoNext ? goToNext : onClose}
+                className="px-6 py-2 bg-[#0047AB] hover:bg-[#1565C0] text-white text-sm font-display font-bold rounded-lg transition-colors"
+              >
+                {canGoNext ? "Next Lesson →" : "Finish Preview"}
               </button>
             </div>
           </div>
@@ -135,7 +171,7 @@ export function CoursePreview({ courseName, lessonTitle, blocks, isDirty, onClos
 
 // ─── Individual block preview renderers ──────────────────────────────────────
 
-function PreviewBlock({ block, device }: { block: DraftBlock; device: PreviewDevice }) {
+function PreviewBlock({ block, device }: { block: PreviewBlockLike; device: PreviewDevice }) {
   const data = block.data as Record<string, unknown>;
 
   switch (block.type) {
