@@ -41,12 +41,13 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-function LibraryCard({ course, alreadyAdded, onAdd, onPreview, isAdding }: {
+function LibraryCard({ course, alreadyAdded, onAdd, onPreview, isAdding, canManage }: {
   course: Course;
   alreadyAdded: boolean;
   onAdd: () => void;
   onPreview: () => void;
   isAdding: boolean;
+  canManage: boolean;
 }) {
   return (
     <div className="bg-[#0F1C2E] border border-white/10 hover:border-white/20 rounded-xl p-5 transition-all flex flex-col gap-3">
@@ -76,7 +77,7 @@ function LibraryCard({ course, alreadyAdded, onAdd, onPreview, isAdding }: {
         >
           <Eye size={13} />
         </Button>
-        {alreadyAdded ? (
+        {!canManage ? null : alreadyAdded ? (
           <Button disabled variant="outline" className="flex-1 h-auto py-2 border-green-500/30 text-green-400 bg-green-500/10 text-xs font-bold uppercase tracking-wide gap-1.5">
             <CheckCircle2 size={13} /> Added
           </Button>
@@ -96,12 +97,13 @@ function LibraryCard({ course, alreadyAdded, onAdd, onPreview, isAdding }: {
 
 // ─── Preview Modal ────────────────────────────────────────────────────────────
 
-function PreviewModal({ course, alreadyAdded, onAdd, isAdding, onClose }: {
+function PreviewModal({ course, alreadyAdded, onAdd, isAdding, onClose, canManage }: {
   course: Course;
   alreadyAdded: boolean;
   onAdd: () => void;
   isAdding: boolean;
   onClose: () => void;
+  canManage: boolean;
 }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -136,7 +138,7 @@ function PreviewModal({ course, alreadyAdded, onAdd, isAdding, onClose }: {
           <Button type="button" variant="outline" onClick={onClose} className="flex-1 h-auto py-3 border-gray-200 text-gray-600 font-bold text-sm uppercase tracking-wide">
             Close
           </Button>
-          {alreadyAdded ? (
+          {!canManage ? null : alreadyAdded ? (
             <Button disabled className="flex-1 h-auto py-3 bg-green-100 text-green-700 font-bold text-sm uppercase tracking-wide gap-2">
               <CheckCircle2 size={14} /> Already Added
             </Button>
@@ -153,6 +155,7 @@ function PreviewModal({ course, alreadyAdded, onAdd, isAdding, onClose }: {
 
 export default function LMSCourseLibrary() {
   const { role, setRole, effectiveCompanyId, user } = useLMS();
+  const canManage = role !== "employee";
   const [search, setSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterDuration, setFilterDuration] = useState<DurationFilter>("all");
@@ -268,6 +271,7 @@ export default function LMSCourseLibrary() {
             isAdding={addingId === previewCourse._id}
             onAdd={() => handleAdd(previewCourse)}
             onClose={() => setPreviewCourse(null)}
+            canManage={canManage}
           />
         )}
 
@@ -287,6 +291,7 @@ export default function LMSCourseLibrary() {
                 isAdding={addingId === course._id}
                 onAdd={() => handleAdd(course)}
                 onPreview={() => setPreviewCourse(course)}
+                canManage={canManage}
               />
             ))}
           </div>

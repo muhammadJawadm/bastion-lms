@@ -268,16 +268,15 @@ export default function LMSSettings() {
         <h2 className="font-display font-extrabold text-white text-3xl uppercase mb-6">Settings</h2>
         <div className="flex flex-col md:flex-row gap-6">
           {/* Sidebar Tabs */}
-          <div className="md:w-48 flex-shrink-0 flex md:flex-col gap-1 overflow-x-auto">
+          <div className="md:w-48 shrink-0 flex md:flex-col gap-1 overflow-x-auto">
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const button = (
                 <button
-                  key={tab.id}
                   disabled={tab.disabled}
                   onClick={() => !tab.disabled && setActiveTab(tab.id)}
                   className={cn(
-                    "flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all text-left flex-shrink-0",
+                    "flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all text-left shrink-0 w-full",
                     tab.disabled
                       ? "text-white/25 cursor-not-allowed"
                       : activeTab === tab.id
@@ -285,14 +284,19 @@ export default function LMSSettings() {
                       : "text-white/60 hover:text-white hover:bg-white/10"
                   )}
                 >
-                  <Icon className="w-4 h-4 flex-shrink-0" />
+                  <Icon className="w-4 h-4 shrink-0" />
                   {tab.label}
                 </button>
               );
-              if (!tab.disabled) return button;
+              if (!tab.disabled) return <div key={tab.id}>{button}</div>;
               return (
                 <Tooltip key={tab.id}>
-                  <TooltipTrigger asChild>{button}</TooltipTrigger>
+                  {/* A native `disabled` button gets `pointer-events: none`, which
+                      stops hover from ever reaching a Radix trigger on it directly —
+                      wrap it in a span so the tooltip still fires. */}
+                  <TooltipTrigger asChild>
+                    <span className="inline-block w-full cursor-not-allowed">{button}</span>
+                  </TooltipTrigger>
                   <TooltipContent side="right">Contact your account manager to enable this feature</TooltipContent>
                 </Tooltip>
               );
@@ -399,7 +403,7 @@ export default function LMSSettings() {
                       </div>
                     </div>
                     <div className="flex items-start gap-2.5 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
-                      <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
+                      <Info className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
                       <p className="text-blue-700 text-xs leading-relaxed">
                         Changes here update your company profile across the LMS, including the billing contact shown
                         under Billing. For account-level changes (plan, company ID), email{" "}

@@ -1,9 +1,15 @@
 /**
- * LMS Reports — Bastion LMS (UI Prototype)
- * Runs entirely on static mock data — no tRPC, no network calls.
+ * LMS Reports — Bastion LMS
+ *
+ * Pulls real enrollments/certificates/employees/courses for the caller's
+ * own company (`getEnrollments`/`getCertificates`/`getCompanyPeople`/
+ * `getCourses` are all scoped server-side to the caller's token) — this
+ * used to run entirely on static mock data (DESKTOP-006), which is why
+ * the numbers and names shown here never matched the real dashboard or
+ * employee list.
  */
 
-import { useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, FileText, Filter, CheckCircle2, AlertTriangle, Award, Users, BarChart3 } from "lucide-react";
 import { useLMS } from "./LMSContext";
 import { LMSLayout } from "./LMSLayout";
@@ -15,7 +21,10 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { MOCK_ENROLLMENTS, MOCK_CERTIFICATES, MOCK_EMPLOYEES, MOCK_COURSES } from "./mockData";
+import {
+  getEnrollments, getCertificates, getCompanyPeople, getCourses,
+  ApiError, type EnrollmentRecord, type CertificateRecord, type CompanyPerson, type Course,
+} from "@/lib/api";
 
 type ReportId = "compliance" | "overdue" | "certificates" | "employee" | "course" | "activity";
 
@@ -53,45 +62,71 @@ function TableSkeleton() {
 }
 
 export default function LMSReports() {
-  const { role, setRole, user } = useLMS();
+  const { role, setRole } = useLMS();
   const [selectedReport, setSelectedReport] = useState<ReportId>("compliance");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const companyId = (user as any)?.companyId ?? 0;
+  const [enrollments, setEnrollments] = useState<EnrollmentRecord[]>([]);
+  const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
+  const [employees, setEmployees] = useState<CompanyPerson[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadingCerts, setLoadingCerts] = useState(true);
 
-  const enrollments = MOCK_ENROLLMENTS;
-  const isLoading = false;
-  const certificates = MOCK_CERTIFICATES;
-  const loadingCerts = false;
-  // Joined to show real names/titles in the Employee and Course breakdown reports.
-  const employees = MOCK_EMPLOYEES;
-  const courses = MOCK_COURSES;
+  const loadAll = useCallback(async () => {
+    setIsLoading(true);
+    setLoadingCerts(true);
+    try {
+      const [enrollRes, peopleRes, courseRes] = await Promise.all([
+        getEnrollments(),
+        getCompanyPeople({ role: "all" }),
+        getCourses(),
+      ]);
+      setEnrollments(enrollRes.data);
+      setEmployees(peopleRes.data);
+      setCourses(courseRes.data);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Couldn't load report data.");
+    } finally {
+      setIsLoading(false);
+    }
+    try {
+      const certRes = await getCertificates();
+      setCertificates(certRes.data);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Couldn't load certificates.");
+    } finally {
+      setLoadingCerts(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
 
   const employeeById = useMemo(() => {
-    const map = new Map<number, { name: string | null; email: string | null }>();
-    employees?.forEach((e) => map.set(e.id, { name: e.name, email: e.email }));
+    const map = new Map<string, { name: string | null; email: string | null }>();
+    employees.forEach((e) => map.set(e._id, { name: e.name, email: e.email }));
     return map;
   }, [employees]);
 
   const courseById = useMemo(() => {
-    const map = new Map<number, string>();
-    courses?.forEach((c) => map.set(c.id, c.title));
+    const map = new Map<string, string>();
+    courses.forEach((c) => map.set(c._id, c.title));
     return map;
   }, [courses]);
 
   const filtered = useMemo(() => {
-    if (!enrollments) return [];
     if (statusFilter === "all") return enrollments;
     return enrollments.filter((e) => e.status === statusFilter);
   }, [enrollments, statusFilter]);
 
-  const overdue = useMemo(() => enrollments?.filter((e) => e.status === "overdue") ?? [], [enrollments]);
+  const overdue = useMemo(() => enrollments.filter((e) => e.status === "overdue"), [enrollments]);
   const overdueCount = overdue.length;
-  const completedCount = enrollments?.filter((e) => e.status === "completed").length ?? 0;
+  const completedCount = enrollments.filter((e) => e.status === "completed").length;
 
   const employeeBreakdown = useMemo(() => {
-    if (!enrollments) return [];
-    const byUser = new Map<number, { assigned: number; completed: number }>();
+    const byUser = new Map<string, { assigned: number; completed: number }>();
     enrollments.forEach((e) => {
       const row = byUser.get(e.userId) ?? { assigned: 0, completed: 0 };
       row.assigned += 1;
@@ -104,8 +139,7 @@ export default function LMSReports() {
   }, [enrollments]);
 
   const courseBreakdown = useMemo(() => {
-    if (!enrollments) return [];
-    const byCourse = new Map<number, { enrolled: number; completed: number }>();
+    const byCourse = new Map<string, { enrolled: number; completed: number }>();
     enrollments.forEach((e) => {
       const row = byCourse.get(e.courseId) ?? { enrolled: 0, completed: 0 };
       row.enrolled += 1;
@@ -118,19 +152,19 @@ export default function LMSReports() {
   }, [enrollments]);
 
   function exportCSV() {
-    if (!enrollments || enrollments.length === 0) {
+    if (enrollments.length === 0) {
       toast.error("No data to export");
       return;
     }
     const rows = [
-      ["User ID", "Course ID", "Status", "Progress %", "Due Date", "Completed At"],
+      ["Employee", "Course", "Status", "Progress %", "Due Date", "Completed At"],
       ...enrollments.map((e) => [
-        e.userId,
-        e.courseId,
+        employeeById.get(e.userId)?.name ?? e.userId,
+        courseById.get(e.courseId) ?? e.courseId,
         e.status,
         e.progressPct ?? 0,
         e.dueDate ? new Date(e.dueDate).toLocaleDateString() : "",
-        e.completedAt ? new Date(e.completedAt).toLocaleDateString() : "",
+        e.completionAt ? new Date(e.completionAt).toLocaleDateString() : "",
       ]),
     ];
     const csv = rows.map((r) => r.join(",")).join("\n");
@@ -145,18 +179,18 @@ export default function LMSReports() {
   }
 
   function exportCertCSV() {
-    if (!certificates || certificates.length === 0) {
+    if (certificates.length === 0) {
       toast.error("No certificates to export");
       return;
     }
     const rows = [
-      ["Certificate #", "User ID", "Course ID", "Score", "Issued At", "Expires At"],
+      ["Certificate #", "Employee", "Course", "Score", "Issued At", "Expires At"],
       ...certificates.map((c) => [
-        c.certificateNumber,
-        c.userId,
-        c.courseId,
+        c.certificateNumber ?? "",
+        employeeById.get(c.userId)?.name ?? c.userId,
+        c.courseId ? (courseById.get(c.courseId) ?? c.courseId) : "",
         c.score ?? "",
-        new Date(c.issuedAt).toLocaleDateString(),
+        c.issuedAt ? new Date(c.issuedAt).toLocaleDateString() : "",
         c.expiresAt ? new Date(c.expiresAt).toLocaleDateString() : "No expiry",
       ]),
     ];
@@ -245,7 +279,7 @@ export default function LMSReports() {
         {/* Summary Stats */}
         <div className="grid grid-cols-3 gap-4">
           {[
-            { label: "Total Enrollments", value: enrollments?.length ?? 0 },
+            { label: "Total Enrollments", value: enrollments.length },
             { label: "Completed", value: completedCount },
             { label: "Overdue", value: overdueCount },
           ].map(({ label, value }) => (
@@ -258,7 +292,7 @@ export default function LMSReports() {
 
         {/* Data Table */}
         {selectedReport === "certificates" ? (
-          loadingCerts ? <TableSkeleton /> : certificates && certificates.length > 0 ? (
+          loadingCerts ? <TableSkeleton /> : certificates.length > 0 ? (
             <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
               <Table>
                 <TableHeader>
@@ -268,25 +302,19 @@ export default function LMSReports() {
                     <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Score</TableHead>
                     <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Issued</TableHead>
                     <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide hidden md:table-cell">Expires</TableHead>
-                    <TableHead className="px-5 py-3" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {certificates.map((cert) => (
-                    <TableRow key={cert.id} className="border-gray-50">
-                      <TableCell className="px-5 py-3 font-mono text-xs text-gray-600">{cert.certificateNumber}</TableCell>
+                    <TableRow key={cert._id} className="border-gray-50">
+                      <TableCell className="px-5 py-3 font-mono text-xs text-gray-600">{cert.certificateNumber ?? "—"}</TableCell>
                       <TableCell className="px-5 py-3 text-gray-500 hidden md:table-cell">{employeeById.get(cert.userId)?.name ?? `User #${cert.userId}`}</TableCell>
                       <TableCell className="px-5 py-3">
                         {cert.score != null ? <span className="font-bold text-[#0047AB]">{cert.score}%</span> : "—"}
                       </TableCell>
-                      <TableCell className="px-5 py-3 text-gray-500">{new Date(cert.issuedAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="px-5 py-3 text-gray-500">{cert.issuedAt ? new Date(cert.issuedAt).toLocaleDateString() : "—"}</TableCell>
                       <TableCell className="px-5 py-3 text-gray-500 hidden md:table-cell">
                         {cert.expiresAt ? new Date(cert.expiresAt).toLocaleDateString() : "No expiry"}
-                      </TableCell>
-                      <TableCell className="px-5 py-3">
-                        <Button size="sm" className="bg-[#0047AB] hover:bg-[#1E90FF] text-white text-xs font-bold gap-1 h-auto py-1.5 px-3" onClick={() => toast.info("Certificate download coming soon")}>
-                          <Download className="w-3 h-3" /> PDF
-                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -402,7 +430,7 @@ export default function LMSReports() {
                 </TableHeader>
                 <TableBody>
                   {(selectedReport === "overdue" ? overdue : filtered).map((e) => (
-                    <TableRow key={e.id} className="border-gray-50">
+                    <TableRow key={e._id} className="border-gray-50">
                       <TableCell className="px-5 py-3 text-gray-700 font-medium">{employeeById.get(e.userId)?.name ?? `Employee #${e.userId}`}</TableCell>
                       <TableCell className="px-5 py-3 text-gray-500 hidden md:table-cell">{courseById.get(e.courseId) ?? `Course #${e.courseId}`}</TableCell>
                       <TableCell className="px-5 py-3">

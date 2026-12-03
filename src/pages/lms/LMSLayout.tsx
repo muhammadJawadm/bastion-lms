@@ -19,6 +19,7 @@ import {
   Menu,
   X,
   Shield,
+  BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLMS, type LMSRole } from "./LMSContext";
@@ -33,7 +34,9 @@ import logo from "../../../public/logo.png"
 import logo1 from "../../../public/logo1.png"
 
 // ─── Navigation Config ────────────────────────────────────────────────────────
-// Fixed, non-negotiable set: Dashboard + the six Company Admin destinations.
+// Company Admin sees the full management set. Employees get a narrower,
+// personal set — they have no business with Forms/Courses-management,
+// Employees, Settings, or Billing, and those destinations 403 for them anyway.
 
 interface NavItem {
   label: string;
@@ -41,7 +44,7 @@ interface NavItem {
   href: string;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: "Dashboard",      icon: LayoutDashboard,   href: "/lms/dashboard" },
   { label: "Forms",          icon: ClipboardCheck,    href: "/lms/forms" },
   { label: "Courses",        icon: GraduationCap,     href: "/lms/courses" },
@@ -50,6 +53,23 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Settings",       icon: SlidersHorizontal, href: "/lms/settings" },
   { label: "Billing",        icon: CreditCard,        href: "/lms/billing" },
 ];
+
+const EMPLOYEE_NAV_ITEMS: NavItem[] = [
+  { label: "Dashboard",      icon: LayoutDashboard,   href: "/lms/dashboard" },
+  { label: "My Training",    icon: BookOpen,          href: "/lms/my-training" },
+  { label: "My Forms",       icon: ClipboardCheck,    href: "/lms/my-forms" },
+  { label: "Course Library", icon: Library,           href: "/lms/course-library" },
+];
+
+function navItemsForRole(role: LMSRole): NavItem[] {
+  return role === "employee" ? EMPLOYEE_NAV_ITEMS : ADMIN_NAV_ITEMS;
+}
+
+const ROLE_LABELS: Record<LMSRole, string> = {
+  "platform-admin": "Platform Admin",
+  "client-admin": "Company Admin",
+  "employee": "Employee",
+};
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -80,9 +100,11 @@ function SidebarContent({
   onNavigate?: () => void;
 }) {
   const [location] = useLocation();
-  const handleSignOut = () => { window.location.href = "/lms/login"; };
+  const { logout, role } = useLMS();
+  const handleSignOut = () => { logout(); window.location.href = "/lms/login"; };
 
   const initials = getInitials(userName);
+  const navItems = navItemsForRole(role);
 
   return (
     <div className="flex flex-col h-full bg-[#0F1C2E]" >
@@ -126,7 +148,7 @@ function SidebarContent({
 
       {/* Nav Items */}
       <nav className="flex-1 px-3 py-4 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = location === item.href || location.startsWith(item.href + "/");
           const link = (
@@ -169,10 +191,10 @@ function SidebarContent({
           {!collapsed && (
             <div className="flex-1 min-w-0">
               <div className="text-white text-xs font-semibold truncate">
-                {userName ?? (isAuthenticated ? "Loading..." : "Demo User")}
+                {userName ?? "Loading..."}
               </div>
               <div className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-[#7DD3FC]">
-                Company Admin
+                {ROLE_LABELS[role]}
               </div>
             </div>
           )}
@@ -283,6 +305,7 @@ function TopBar({
   isAuthenticated: boolean;
   onOpenMobileMenu: () => void;
 }) {
+  const { logout } = useLMS();
   const initials = getInitials(userName);
 
   return (
@@ -309,7 +332,7 @@ function TopBar({
 
       <div className="flex items-center gap-2">
         <Button
-          onClick={() => { window.location.href = "/lms/login"; }}
+          onClick={() => { logout(); window.location.href = "/lms/login"; }}
           variant="ghost"
           size="sm"
           className="hidden lg:flex text-white/60 hover:text-white hover:bg-white/10 gap-1.5"

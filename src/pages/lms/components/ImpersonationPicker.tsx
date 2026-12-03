@@ -169,7 +169,13 @@ export default function ImpersonationPicker({ open, onClose }: Props) {
                         <div className="text-sm font-semibold text-gray-800 truncate">{company.name}</div>
                         <div className="text-xs text-gray-400 capitalize mt-0.5">
                           {company.industry?.replace("_", " ")} · {company.plan} plan
+                          {(company.city || company.state) && (
+                            <> · {[company.city, company.state].filter(Boolean).join(", ")}</>
+                          )}
                         </div>
+                        {company.contactEmail && (
+                          <div className="text-[11px] text-gray-300 truncate mt-0.5">{company.contactEmail}</div>
+                        )}
                       </div>
                       <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-[#0047AB] transition-colors flex-shrink-0" />
                     </button>

@@ -29,7 +29,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  getCompanyPeople, createCompanyPerson, updatePerson, getEnrollments, getCourses,
+  getCompanyPeople, createCompanyPerson, updatePerson, resetUserPassword, getEnrollments, getCourses,
   ApiError, type CompanyPerson, type EnrollmentRecord, type Course,
 } from "@/lib/api";
 
@@ -174,7 +174,7 @@ function CreateUserModal({ open, onClose, onCreated }: {
               <div className="flex items-start gap-2.5 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
                 <Smartphone className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
                 <p className="text-blue-700 text-xs leading-relaxed">
-                  Share these details with the employee — they'll use them to sign in on the Bastion mobile app. We've also emailed them a copy.
+                  Share these details with the employee — they can sign in at this same web app or on the Bastion mobile app. We've also emailed them a copy.
                 </p>
               </div>
               <CopyField label="Email" value={created.email} />
@@ -192,7 +192,7 @@ function CreateUserModal({ open, onClose, onCreated }: {
             <DialogHeader className="p-6 pb-4 border-b border-gray-100 text-left shrink-0">
               <DialogTitle className="font-display font-bold text-[#0F1C2E] text-xl uppercase">Create User</DialogTitle>
               <p className="text-xs text-gray-400 font-normal normal-case mt-1">
-                Creates a login the employee will use in the Bastion mobile app. There's no self-signup on mobile — accounts are provisioned here.
+                Creates a login the employee can use here on the web, or in the Bastion mobile app. There's no self-signup — accounts are provisioned here.
               </p>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
@@ -233,7 +233,7 @@ function CreateUserModal({ open, onClose, onCreated }: {
                       <RefreshCw className="w-4 h-4" />
                     </Button>
                   </div>
-                  <p className="text-[11px] text-gray-400">Used for the employee's first mobile app sign-in — they'll be asked to set their own password after.</p>
+                  <p className="text-[11px] text-gray-400">Used for the employee's first sign-in, on the web or the mobile app — they'll be asked to set their own password after.</p>
                 </div>
               </div>
               <DialogFooter className="p-6 pt-4 border-t border-gray-100 shrink-0 sm:justify-stretch">
@@ -344,7 +344,7 @@ function CSVUploadModal({ open, onClose, onImported }: {
               <div className="flex items-start gap-2.5 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
                 <Smartphone className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
                 <p className="text-blue-700 text-xs leading-relaxed">
-                  Share each temporary password with that employee — they'll use it to sign in on the Bastion mobile app for the first time.
+                  Share each temporary password with that employee — they'll use it to sign in for the first time, on the web or the Bastion mobile app.
                 </p>
               </div>
               <div className="max-h-64 overflow-y-auto border border-gray-100 rounded-lg divide-y divide-gray-100">
@@ -374,7 +374,7 @@ function CSVUploadModal({ open, onClose, onImported }: {
               <div className="bg-[#F4F6F9] rounded-lg p-4 text-sm text-gray-600">
                 <div className="font-bold text-xs uppercase tracking-wide text-gray-500 mb-2">CSV Format (one row per employee):</div>
                 <code className="text-xs font-mono">email, name, department, job_title</code>
-                <div className="text-xs text-gray-400 mt-1">Only email is required. Header row is optional. A login is created for each row — there's no self-signup on the mobile app.</div>
+                <div className="text-xs text-gray-400 mt-1">Only email is required. Header row is optional. A login is created for each row — there's no self-signup, on the web or the mobile app.</div>
               </div>
 
               <div className="space-y-2">
@@ -437,9 +437,9 @@ function EmployeeDetailDrawer({ employee, enrollments, courses, onClose, onUpdat
     const newPassword = generateTempPassword();
     setIsResetting(true);
     try {
-      await updatePerson(employee._id, { password: newPassword });
+      await resetUserPassword(employee._id, newPassword);
       setResetPassword(newPassword);
-      toast.success("New temporary password set");
+      toast.success("New temporary password set — the employee must change it on next login.");
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Couldn't reset the password.");
     } finally {
@@ -515,15 +515,7 @@ function EmployeeDetailDrawer({ employee, enrollments, courses, onClose, onUpdat
             <Switch checked={employee.isActive ?? true} onCheckedChange={(v) => onUpdate({ isActive: v })} />
           </div>
 
-          <div className="flex items-center justify-between pt-1">
-            <div>
-              <div className="text-xs font-bold text-gray-600">Mobile App Login</div>
-              <div className="text-[11px] text-gray-400 mt-0.5">Reset their password if they're locked out.</div>
-            </div>
-            <Button variant="outline" size="sm" onClick={handleResetPassword} disabled={isResetting} className="h-auto py-1.5 text-xs font-bold gap-1.5 border-gray-200 text-gray-600 hover:text-[#0047AB] hover:border-[#0047AB]/40">
-              {isResetting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />} Reset Password
-            </Button>
-          </div>
+      
           {resetPassword && <CopyField label="New Temporary Password" value={resetPassword} />}
         </div>
 
@@ -549,7 +541,7 @@ function EmployeeDetailDrawer({ employee, enrollments, courses, onClose, onUpdat
               <ClipboardList className="w-3.5 h-3.5" /> Assigned Training
             </div>
             <Button asChild size="sm" variant="outline" className="h-auto py-1.5 text-xs font-bold gap-1.5 border-[#0047AB]/30 text-[#0047AB] hover:bg-[#0047AB]/5">
-              <Link href="/lms/assignments"><Plus className="w-3 h-3" /> Assign</Link>
+              <Link href={`/lms/assignments?userId=${employee._id}`}><Plus className="w-3 h-3" /> Assign</Link>
             </Button>
           </div>
 
@@ -840,7 +832,7 @@ export default function LMSEmployees() {
                 {search ? "No Employees Found" : "No Employees Yet"}
               </EmptyTitle>
               <EmptyDescription>
-                {search ? `No employees match "${search}"` : "Create user accounts individually or upload a CSV to get started — employees log into the mobile app with the credentials created here."}
+                {search ? `No employees match "${search}"` : "Create user accounts individually or upload a CSV to get started — employees sign in here on the web or in the mobile app with the credentials created here."}
               </EmptyDescription>
             </EmptyHeader>
             {!search && (

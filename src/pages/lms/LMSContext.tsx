@@ -142,6 +142,14 @@ export function LMSProvider({ children }: { children: ReactNode }) {
     }
     getMyProfile()
       .then((res) => {
+        // The backend doesn't reject an inactive account's token itself — if
+        // this device was already signed in when an admin deactivated the
+        // account, treat the restored session as signed out, not valid.
+        if (res.data.isActive === false) {
+          tokenStorage.clear();
+          setAuthUser(null);
+          return;
+        }
         setAuthUser(res.data);
         if (res.token) tokenStorage.set(res.token);
       })
@@ -166,6 +174,11 @@ export function LMSProvider({ children }: { children: ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (!tokenStorage.get()) return;
     const res = await getMyProfile();
+    if (res.data.isActive === false) {
+      tokenStorage.clear();
+      setAuthUser(null);
+      return;
+    }
     setAuthUser(res.data);
     if (res.token) tokenStorage.set(res.token);
   }, []);

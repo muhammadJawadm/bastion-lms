@@ -125,6 +125,8 @@ export interface AuthUser {
   department?: string;
   jobTitle?: string;
   mustChangePassword?: boolean;
+  /** The login/profile endpoints return this but never reject on it themselves — callers must check it. */
+  isActive?: boolean;
   [key: string]: unknown;
 }
 
@@ -619,9 +621,21 @@ export function createCompanyPerson(input: { name: string; email: string; passwo
   return apiFetch<Envelope<CompanyPerson>>("/users", { method: "POST", body: input });
 }
 
-/** `password` isn't demonstrated anywhere (no admin-reset-password example) — guessed as accepted by this same generic PATCH; confirm or add a dedicated endpoint server-side. */
-export function updatePerson(id: string, input: Partial<{ name: string; department: string; jobTitle: string; role: "user" | "client_admin"; isActive: boolean; password: string }>) {
+export function updatePerson(id: string, input: Partial<{ name: string; department: string; jobTitle: string; role: "user" | "client_admin"; isActive: boolean }>) {
   return apiFetch<Envelope<CompanyPerson>>(`/users/${id}`, { method: "PATCH", body: input });
+}
+
+/**
+ * Admin-initiated password reset — `PATCH /users/:id` never persisted a
+ * `password` field, so this dedicated endpoint is the real one. Backend
+ * forces the target to change it on next login (`mustChangePassword: true`
+ * in the response) rather than blocking other routes until they do.
+ */
+export function resetUserPassword(id: string, password: string) {
+  return apiFetch<{ success: boolean; message?: string; mustChangePassword?: boolean }>(
+    `/users/${id}/reset-password`,
+    { method: "PATCH", body: { password } }
+  );
 }
 
 export function deletePerson(id: string) {

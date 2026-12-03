@@ -44,7 +44,15 @@ import { useLMS } from "./LMSContext";
 import {
   loginUser, registerCompanyAdmin, verifyOtp, resendOtp,
   forgotPassword, verifyResetOtp, resetPassword, ApiError,
+  type AuthUser,
 } from "@/lib/api";
+
+const INACTIVE_ACCOUNT_MESSAGE = "This account has been deactivated. Contact your administrator to reactivate it.";
+
+/** The backend's login/verify-otp calls return a valid token even for a deactivated account — reject it client-side. */
+function isAccountInactive(user: AuthUser): boolean {
+  return user.isActive === false;
+}
 
 /** Available tabs on the login page. */
 type LoginTab = "password" | "forgot" | "register";
@@ -92,9 +100,13 @@ export default function LMSLogin() {
     try {
       const res = await loginUser({ email, password });
       if (!res.token) throw new ApiError(500, "Sign-in succeeded but no session token was returned.", res);
+      if (isAccountInactive(res.data)) {
+        setLoginError(INACTIVE_ACCOUNT_MESSAGE);
+        return;
+      }
       login(res.token, res.data);
       toast.success(`Welcome back, ${res.data.name?.split(" ")[0] ?? ""}`);
-      navigate("/lms/dashboard");
+      navigate(res.data.mustChangePassword ? "/lms/change-password" : "/lms/dashboard");
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
         // Unverified account — pick the OTP step back up instead of dead-ending.
@@ -160,9 +172,13 @@ export default function LMSLogin() {
       // same two calls the collection's own run order makes (1.3 then 1.4).
       const res = await loginUser({ email: regEmail, password: regPassword });
       if (!res.token) throw new ApiError(500, "Verified, but signing in automatically failed — sign in manually.", res);
+      if (isAccountInactive(res.data)) {
+        setRegisterError(INACTIVE_ACCOUNT_MESSAGE);
+        return;
+      }
       login(res.token, res.data);
       toast.success("Email verified — welcome to Bastion LMS.");
-      navigate("/lms/dashboard");
+      navigate(res.data.mustChangePassword ? "/lms/change-password" : "/lms/dashboard");
     } catch (err) {
       setRegisterError(apiErrorMessage(err, "That code didn't work — double check it and try again."));
     } finally {
@@ -317,8 +333,16 @@ export default function LMSLogin() {
             <div className="font-display font-extrabold text-[#0F1C2E] text-lg uppercase leading-none">Bastion LMS</div>
           </div>
 
-          <h1 className="font-display font-extrabold text-[#0F1C2E] text-4xl uppercase mb-2">Welcome Back</h1>
-          <p className="text-gray-500 text-sm mb-8">Sign in to access your Bastion LMS account.</p>
+          <h1 className="font-display font-extrabold text-[#0F1C2E] text-4xl uppercase mb-2">
+            {tab === "forgot" ? "Reset Password" : tab === "register" ? "Create Account" : "Welcome Back"}
+          </h1>
+          <p className="text-gray-500 text-sm mb-8">
+            {tab === "forgot"
+              ? "We'll email you a code to set a new password."
+              : tab === "register"
+              ? "Set up your company and the first admin account."
+              : "Sign in to access your Bastion LMS account."}
+          </p>
 
           <Tabs
             value={tab}
@@ -404,16 +428,6 @@ export default function LMSLogin() {
                     <>Sign In <ArrowRight className="w-4 h-4" /></>
                   )}
                 </Button>
-
-                <div className="text-center">
-                  <button
-                    type="button"
-                    onClick={() => setTab("forgot")}
-                    className="text-gray-400 hover:text-[#0047AB] text-xs transition-colors"
-                  >
-                    Forgot your password? →
-                  </button>
-                </div>
               </form>
             </TabsContent>
 
@@ -742,18 +756,8 @@ export default function LMSLogin() {
             </TabsContent>
           </Tabs>
 
-          {/* Footer note */}
-          <p className="text-gray-400 text-xs text-center mt-8">
-            {tab === "register" ? "Already have an account?" : "Don't have an account?"}{" "}
-            {tab === "register" ? (
-              <button onClick={() => setTab("password")} className="text-[#0047AB] hover:underline">Sign in</button>
-            ) : (
-              <button onClick={() => setTab("register")} className="text-[#0047AB] hover:underline">Create one</button>
-            )}
-          </p>
-
           {/* Back to main site */}
-          <div className="mt-4 text-center">
+          <div className="mt-8 text-center">
             <Link href="/">
               <span className="text-xs text-gray-400 hover:text-[#0047AB] transition-colors cursor-pointer">
                 ← Back to Bastion RSG

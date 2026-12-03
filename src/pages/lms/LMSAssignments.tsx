@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearch } from "wouter";
 import { Plus, Clock, CheckCircle2, AlertTriangle, Users, BookOpen, Loader2 } from "lucide-react";
 import { useLMS } from "./LMSContext";
 import { LMSLayout } from "./LMSLayout";
@@ -21,6 +22,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import {
   getCourses, getCompanyPeople, getEnrollments, createEnrollment,
   ApiError, type Course, type CompanyPerson, type EnrollmentRecord,
@@ -34,23 +36,37 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   waived: { label: "Waived", color: "bg-purple-100 text-purple-600" },
 };
 
+const COURSE_STATUS_CONFIG: Record<Course["status"], { label: string; color: string }> = {
+  published: { label: "Published", color: "bg-green-100 text-green-700" },
+  draft: { label: "Draft", color: "bg-gray-100 text-gray-500" },
+  archived: { label: "Archived", color: "bg-amber-100 text-amber-700" },
+};
+
 function initialsOf(value: string): string {
   return value.split(" ").filter(Boolean).map((n) => n[0]).join("").toUpperCase().slice(0, 2);
 }
 
 function AssignModal({
-  courses, people, open, onClose, onAssigned,
+  courses, people, open, onClose, onAssigned, preselectedUserId,
 }: {
   courses: Course[];
   people: CompanyPerson[];
   open: boolean;
   onClose: () => void;
   onAssigned: () => void;
+  preselectedUserId?: string | null;
 }) {
   const [selectedCourse, setSelectedCourse] = useState<string>("");
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
   const [dueDate, setDueDate] = useState("");
   const [isPending, setIsPending] = useState(false);
+
+  // Carries an employee's identity through from their detail sheet's
+  // "Assign" button — otherwise this modal always opened blank, forcing
+  // the admin to re-find and re-select the same employee from scratch.
+  useEffect(() => {
+    if (open && preselectedUserId) setSelectedUsers([preselectedUserId]);
+  }, [open, preselectedUserId]);
 
   const toggleUser = (id: string) => {
     setSelectedUsers((prev) => prev.includes(id) ? prev.filter((u) => u !== id) : [...prev, id]);
@@ -95,7 +111,14 @@ function AssignModal({
               </SelectTrigger>
               <SelectContent>
                 {courses.map((c) => (
-                  <SelectItem key={c._id} value={c._id}>{c.title}</SelectItem>
+                  <SelectItem key={c._id} value={c._id}>
+                    <span className="flex items-center gap-2">
+                      {c.title}
+                      <Badge className={cn("border-transparent text-[9px] font-bold uppercase tracking-wide shrink-0", COURSE_STATUS_CONFIG[c.status]?.color ?? "bg-gray-100 text-gray-500")}>
+                        {COURSE_STATUS_CONFIG[c.status]?.label ?? c.status}
+                      </Badge>
+                    </span>
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -158,7 +181,9 @@ function AssignModal({
 
 export default function LMSAssignments() {
   const { role, setRole } = useLMS();
-  const [showModal, setShowModal] = useState(false);
+  const search = useSearch();
+  const preselectedUserId = new URLSearchParams(search).get("userId");
+  const [showModal, setShowModal] = useState(!!preselectedUserId);
   const [enrollments, setEnrollments] = useState<EnrollmentRecord[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [people, setPeople] = useState<CompanyPerson[]>([]);
@@ -212,7 +237,7 @@ export default function LMSAssignments() {
       role={role}
       onRoleChange={setRole}
     >
-      <AssignModal courses={courses} people={people} open={showModal} onClose={() => setShowModal(false)} onAssigned={loadAll} />
+      <AssignModal courses={courses} people={people} open={showModal} onClose={() => setShowModal(false)} onAssigned={loadAll} preselectedUserId={preselectedUserId} />
 
       <CourseSectionTabs active="assignments" />
 
