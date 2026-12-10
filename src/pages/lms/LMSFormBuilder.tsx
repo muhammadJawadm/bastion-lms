@@ -29,7 +29,7 @@ import {
   ArrowLeft, Plus, Loader2, Save, Eye, GripVertical, Trash2, Copy,
   Table as TableIcon, ListChecks, X,
   Type, Hash, Calendar, ChevronDownSquare, CircleCheck, ToggleLeft, CheckSquare,
-  Camera, PenLine, SlidersHorizontal, User, MapPin, Info, AlertTriangle,
+  Info, AlertTriangle,
   Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -67,8 +67,7 @@ type InstructionItem = Extract<FormItemRecord, { kind: "instruction" }>;
 const FIELD_TYPE_ICONS: Record<FormFieldType, React.ElementType> = {
   short_text: Type, long_text: Type, number: Hash, date: Calendar, datetime: Calendar,
   dropdown: ChevronDownSquare, multiple_choice: CircleCheck, yes_no: ToggleLeft, yes_no_na: ToggleLeft,
-  checkbox: CheckSquare, photo: Camera, signature: PenLine, rating: SlidersHorizontal,
-  person: User, location: MapPin, instruction: Info,
+  checkbox: CheckSquare, instruction: Info,
 };
 
 function fieldIcon(type: string): React.ElementType {
@@ -838,19 +837,6 @@ function FieldSettingsPanel({ field, answerSets, onUpdate }: { field: FormFieldR
         <Label className="text-xs font-display font-bold text-gray-600 uppercase tracking-wide">Required</Label>
         <Switch checked={!!field.required} onCheckedChange={(v) => onUpdate({ required: v })} />
       </div>
-
-      {field.type === "rating" && (
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1">
-            <Label className="text-[10px] font-display font-bold text-gray-500 uppercase">Min</Label>
-            <Input type="number" value={field.min ?? 1} onChange={(e) => onUpdate({ min: Number(e.target.value) })} className="text-sm" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-[10px] font-display font-bold text-gray-500 uppercase">Max</Label>
-            <Input type="number" value={field.max ?? 5} onChange={(e) => onUpdate({ max: Number(e.target.value) })} className="text-sm" />
-          </div>
-        </div>
-      )}
 
       {isChoice && (
         <>

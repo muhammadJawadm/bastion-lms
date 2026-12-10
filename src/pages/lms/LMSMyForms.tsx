@@ -191,19 +191,6 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
           </div>
         );
         break;
-      case "signature":
-        control = <Input value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} placeholder="Type your full name" className="text-sm italic" />;
-        break;
-      case "rating": {
-        const min = field.min ?? 1, max = field.max ?? 5;
-        control = (
-          <div className="flex items-center gap-3">
-            <input type="range" min={min} max={max} value={answers[field._id] ?? min} onChange={(e) => setAnswer(field._id, e.target.value)} className="flex-1 accent-[#0047AB]" />
-            <span className="text-sm font-semibold text-gray-700 w-6 text-center">{answers[field._id] ?? min}</span>
-          </div>
-        );
-        break;
-      }
       default:
         control = <Input value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
     }

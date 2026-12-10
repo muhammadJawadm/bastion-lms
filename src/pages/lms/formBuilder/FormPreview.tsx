@@ -6,7 +6,7 @@
    ============================================================ */
 import { useMemo, useState } from "react";
 import {
-  Monitor, Smartphone, X, Shield, FileText, AlertTriangle, Camera, MapPin,
+  Monitor, Smartphone, X, Shield, FileText, AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { MOCK_EMPLOYEES } from "../mockData";
 import type { AnswerSetRecord, FormFieldRecord, FormRecord } from "@/lib/api";
 import type { LogicAction, LogicRule } from "./types";
 
@@ -168,42 +167,6 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
                 {o}
               </label>
             ))}
-          </div>
-        );
-        break;
-      case "photo":
-        control = (
-          <button type="button" onClick={() => toast.info("Preview only — no file is uploaded")} className="w-full border-2 border-dashed border-gray-300 rounded-lg py-6 flex flex-col items-center gap-1.5 text-gray-400 hover:border-[#0047AB] hover:text-[#0047AB] transition-colors">
-            <Camera size={18} /><span className="text-xs">Attach Photo</span>
-          </button>
-        );
-        break;
-      case "signature":
-        control = <Input value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} placeholder="Type your full name" className="text-sm italic" />;
-        break;
-      case "rating": {
-        const min = field.min ?? 1, max = field.max ?? 5;
-        control = (
-          <div className="flex items-center gap-3">
-            <input type="range" min={min} max={max} value={answers[field._id] ?? min} onChange={(e) => setAnswer(field._id, e.target.value)} className="flex-1 accent-[#0047AB]" />
-            <span className="text-sm font-semibold text-gray-700 w-6 text-center">{answers[field._id] ?? min}</span>
-          </div>
-        );
-        break;
-      }
-      case "person":
-        control = (
-          <Select value={answers[field._id] ?? ""} onValueChange={(v) => setAnswer(field._id, v)}>
-            <SelectTrigger className="text-sm"><SelectValue placeholder="Select a person…" /></SelectTrigger>
-            <SelectContent>{MOCK_EMPLOYEES.map((e) => <SelectItem key={e.id} value={e.name}>{e.name}</SelectItem>)}</SelectContent>
-          </Select>
-        );
-        break;
-      case "location":
-        control = (
-          <div className="flex items-center gap-2">
-            <Input value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} placeholder="Enter or share your location" className="text-sm flex-1" />
-            <MapPin size={16} className="text-gray-400 shrink-0" />
           </div>
         );
         break;

@@ -38,7 +38,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -191,13 +191,15 @@ function CoverUploadZone({ value, onChange }: CoverUploadZoneProps) {
 interface CreateCourseModalProps {
   companyId: string;
   createdBy: string;
+  existingCategories: string[];
   onClose: () => void;
   onCreated: (course: Course) => void;
 }
 
-function CreateCourseModal({ companyId, createdBy, onClose, onCreated }: CreateCourseModalProps) {
+function CreateCourseModal({ companyId, createdBy, existingCategories, onClose, onCreated }: CreateCourseModalProps) {
   const [title, setTitle] = useState<string>("");
   const [description, setDescription] = useState<string>("");
+  const [category, setCategory] = useState<string>("");
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
 
@@ -208,6 +210,7 @@ function CreateCourseModal({ companyId, createdBy, onClose, onCreated }: CreateC
 
     setIsPending(true);
     try {
+      const trimmedCategory = category.trim();
       const created = await createCourse({
         title: title.trim(),
         coverImageUrl: coverPreview ?? undefined,
@@ -215,12 +218,12 @@ function CreateCourseModal({ companyId, createdBy, onClose, onCreated }: CreateC
       await updateCourseSettings({
         courseId: created.data._id,
         description: description.trim(),
-        category: "construction",
+        category: trimmedCategory || undefined,
         durationMinutes: 30,
         issuesCertificate: true,
       });
       toast.success("Course created!");
-      onCreated({ ...created.data, description: description.trim(), category: "construction", durationMinutes: 30, issuesCertificate: true });
+      onCreated({ ...created.data, description: description.trim(), category: trimmedCategory || undefined, durationMinutes: 30, issuesCertificate: true });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Couldn't create the course.");
     } finally {
@@ -261,6 +264,22 @@ function CreateCourseModal({ companyId, createdBy, onClose, onCreated }: CreateC
               rows={3}
               className="resize-none focus-visible:border-[#0047AB] focus-visible:ring-[#0047AB]/20"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs font-bold text-gray-600 uppercase tracking-wide">
+              Category <span className="text-gray-400 normal-case font-normal">(optional)</span>
+            </Label>
+            <Input
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="e.g. Safety, Compliance, Onboarding"
+              list="course-category-suggestions"
+              className="focus-visible:border-[#0047AB] focus-visible:ring-[#0047AB]/20"
+            />
+            <datalist id="course-category-suggestions">
+              {existingCategories.map((c) => <option key={c} value={c} />)}
+            </datalist>
           </div>
 
           <DialogFooter className="pt-2 sm:justify-stretch">
@@ -465,6 +484,14 @@ export default function LMSCourses() {
   // Employees/demo viewers only see published courses, same as the real app.
   const visibleCourses = isAdmin ? courses : courses.filter((c) => c.status === "published");
 
+  // Category is free text on the backend (any string, trimmed) — build the
+  // filter's option list from whatever categories actually exist instead of
+  // a fixed preset, or courses tagged with something like "Safety" would
+  // have no way to be filtered to from the UI.
+  const existingCategories = Array.from(
+    new Set(courses.map((c) => c.category?.trim()).filter((c): c is string => !!c))
+  ).sort((a, b) => a.localeCompare(b));
+
   const filtered = visibleCourses
     .filter((c) => {
       const q = search.toLowerCase();
@@ -524,6 +551,7 @@ export default function LMSCourses() {
         <CreateCourseModal
           companyId={effectiveCompanyId ?? ""}
           createdBy={user?.id ?? ""}
+          existingCategories={existingCategories}
           onClose={() => setShowCreate(false)}
           onCreated={(course) => {
             // Route straight into the Course Builder — no detour back to this list.
@@ -592,8 +620,8 @@ export default function LMSCourses() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Categories</SelectItem>
-                {Object.entries(CATEGORY_LABELS).map(([val, label]) => (
-                  <SelectItem key={val} value={val}>{label}</SelectItem>
+                {existingCategories.map((c) => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -698,13 +726,6 @@ export default function LMSCourses() {
                   : "No courses are available yet. Check back soon."}
               </EmptyDescription>
             </EmptyHeader>
-            {isAdmin && !search && filterCategory === "all" && (
-              <EmptyContent>
-                <Button onClick={() => setShowCreate(true)} className="bg-[#0047AB] hover:bg-[#1E90FF] text-white font-bold text-sm gap-2 h-auto py-2.5 px-5">
-                  <Plus size={15} /> Create First Course
-                </Button>
-              </EmptyContent>
-            )}
           </Empty>
         )}
       </div>

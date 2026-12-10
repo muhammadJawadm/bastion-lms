@@ -487,13 +487,13 @@ function LessonSettingsPanel({
 // ─── Course settings panel ────────────────────────────────────────────────────
 
 function CourseSettingsPanel({
-  title, description, passScore, issuesCertificate, certificateTitle, duration, status,
-  onTitleChange, onDescChange, onPassScoreChange, onIssuesCertChange, onCertificateTitleChange,
+  title, description, category, passScore, issuesCertificate, certificateTitle, duration, status,
+  onTitleChange, onDescChange, onCategoryChange, onPassScoreChange, onIssuesCertChange, onCertificateTitleChange,
   onDurationChange, onStatusChange, onSave, isSaving, totalLessons, totalMinutes,
 }: {
-  title: string; description: string; passScore: number; issuesCertificate: boolean; certificateTitle: string;
+  title: string; description: string; category: string; passScore: number; issuesCertificate: boolean; certificateTitle: string;
   duration: number; status: "draft" | "published" | "archived";
-  onTitleChange: (v: string) => void; onDescChange: (v: string) => void;
+  onTitleChange: (v: string) => void; onDescChange: (v: string) => void; onCategoryChange: (v: string) => void;
   onPassScoreChange: (v: number) => void; onIssuesCertChange: (v: boolean) => void;
   onCertificateTitleChange: (v: string) => void;
   onDurationChange: (v: number) => void; onStatusChange: (v: "draft" | "published" | "archived") => void;
@@ -519,6 +519,15 @@ function CourseSettingsPanel({
       <div className="space-y-1.5">
         <Label className="font-display font-bold text-[#0F1C2E] text-xs uppercase tracking-widest">Description</Label>
         <Textarea value={description} onChange={(e) => onDescChange(e.target.value)} rows={3} className="font-body text-sm resize-none" />
+      </div>
+      <div className="space-y-1.5">
+        <Label className="font-display font-bold text-[#0F1C2E] text-xs uppercase tracking-widest">Category</Label>
+        <Input
+          value={category}
+          onChange={(e) => onCategoryChange(e.target.value)}
+          placeholder="e.g. Safety, Compliance, Onboarding"
+          className="font-body text-sm"
+        />
       </div>
       <div className="space-y-1.5">
         <Label className="font-display font-bold text-[#0F1C2E] text-xs uppercase tracking-widest">Status</Label>
@@ -727,6 +736,7 @@ export default function LMSBuilder() {
   // ── Course edit state ──
   const [courseTitle, setCourseTitle] = useState("");
   const [courseDesc, setCourseDesc] = useState("");
+  const [courseCategory, setCourseCategory] = useState("");
   const [coursePassScore, setCoursePassScore] = useState(80);
   const [courseIssuesCert, setCourseIssuesCert] = useState(true);
   const [courseCertTitle, setCourseCertTitle] = useState("");
@@ -984,6 +994,7 @@ export default function LMSBuilder() {
     if (course) {
       setCourseTitle(course.title);
       setCourseDesc(course.description ?? "");
+      setCourseCategory(course.category ?? "");
       setCoursePassScore(course.passScore ?? 80);
       setCourseIssuesCert(course.issuesCertificate ?? true);
       setCourseCertTitle(course.certificateTitle ?? course.title);
@@ -1182,6 +1193,7 @@ export default function LMSBuilder() {
         id: courseId,
         title: courseTitle,
         description: courseDesc,
+        category: courseCategory.trim(),
         passScore: coursePassScore,
         issuesCertificate: courseIssuesCert,
         certificateTitle: courseCertTitle,
@@ -1193,7 +1205,7 @@ export default function LMSBuilder() {
     } finally {
       setIsSaving(false);
     }
-  }, [courseId, courseTitle, courseDesc, coursePassScore, courseIssuesCert, courseCertTitle, courseDuration, courseStatus, updateCourse]);
+  }, [courseId, courseTitle, courseDesc, courseCategory, coursePassScore, courseIssuesCert, courseCertTitle, courseDuration, courseStatus, updateCourse]);
 
   const handlePublish = useCallback(async () => {
     setIsSaving(true);
@@ -1748,9 +1760,9 @@ export default function LMSBuilder() {
             {/* Course panel */}
             {rightPanel === "course" && (
               <CourseSettingsPanel
-                title={courseTitle} description={courseDesc} passScore={coursePassScore}
+                title={courseTitle} description={courseDesc} category={courseCategory} passScore={coursePassScore}
                 issuesCertificate={courseIssuesCert} certificateTitle={courseCertTitle} duration={courseDuration} status={courseStatus}
-                onTitleChange={setCourseTitle} onDescChange={setCourseDesc}
+                onTitleChange={setCourseTitle} onDescChange={setCourseDesc} onCategoryChange={setCourseCategory}
                 onPassScoreChange={setCoursePassScore} onIssuesCertChange={setCourseIssuesCert}
                 onCertificateTitleChange={setCourseCertTitle}
                 onDurationChange={setCourseDuration} onStatusChange={setCourseStatus}

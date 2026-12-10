@@ -635,9 +635,9 @@ const SEED_FORM_DEFINITIONS: MockFormDefinition[] = [
       f_location: { id: "f_location", type: "short_text", label: "Location", required: true },
       f_description: { id: "f_description", type: "long_text", label: "Description", required: true },
       f_severity: { id: "f_severity", type: "dropdown", label: "Hazard Severity", required: true, answerSetId: "good_fair_poor", flagValues: ["Poor"] },
-      f_photo: { id: "f_photo", type: "photo", label: "Photo of Incident Site", required: false },
-      f_signature: { id: "f_signature", type: "signature", label: "Reporter Signature", required: true },
-      f_investigator: { id: "f_investigator", type: "person", label: "Assigned Investigator", required: false },
+      f_photo: { id: "f_photo", type: "long_text", label: "Photo of Incident Site", required: false },
+      f_signature: { id: "f_signature", type: "short_text", label: "Reporter Signature", required: true },
+      f_investigator: { id: "f_investigator", type: "short_text", label: "Assigned Investigator", required: false },
     },
     pages: [
       {

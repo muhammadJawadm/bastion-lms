@@ -9,7 +9,7 @@ import { useLocation } from "wouter";
 import {
   ClipboardCheck, Plus, Search, Loader2, MoreHorizontal, Pencil, Copy, Trash2,
   Eye, FileText, Globe, Lock, User, Calendar, MessageSquare, UserPlus, Users,
-  ArrowLeft, Shield, Camera, PenLine, AlertTriangle,
+  ArrowLeft, Shield, AlertTriangle,
 } from "lucide-react";
 import { useLMS } from "./LMSContext";
 import { LMSLayout } from "./LMSLayout";
@@ -544,14 +544,10 @@ function ResponseReportModal({ form, responseId, peopleById, companyName, onClos
                       <div key={item._id} className="space-y-1.5 my-2">
                         {item.fields.map((field) => {
                           const { value: answer, flagged } = resolveAnswer(response.answers, field._id);
-                          if (field.type === "photo" && !layout.sections.media) return null;
-                          if (field.type === "signature" && !layout.sections.signatures) return null;
                           return (
                             <div key={field._id} className={cn("flex items-start justify-between text-sm py-1", flagged && layout.sections.flaggedItems && "bg-red-50 -mx-1 px-1 rounded")}>
                               <span className="text-gray-500">{field.label}</span>
                               <span className={cn("font-medium text-right flex items-center gap-1", flagged && layout.sections.flaggedItems && "text-red-600")}>
-                                {field.type === "photo" && <Camera size={12} />}
-                                {field.type === "signature" && <PenLine size={12} />}
                                 {answer}
                                 {flagged && layout.sections.flaggedItems && <AlertTriangle size={12} />}
                               </span>
@@ -872,7 +868,6 @@ export default function LMSForms() {
                       <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Form</TableHead>
                       <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Status</TableHead>
                       <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide hidden md:table-cell">Owner</TableHead>
-                      <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide hidden md:table-cell">Last Updated</TableHead>
                       <TableHead className="px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide">Responses</TableHead>
                       <TableHead className="px-5 py-3" />
                     </TableRow>
@@ -901,7 +896,6 @@ export default function LMSForms() {
                           </Badge>
                         </TableCell>
                         <TableCell className="px-5 py-3 text-gray-600 hidden md:table-cell">{form.ownerName ?? "—"}</TableCell>
-                        <TableCell className="px-5 py-3 text-gray-400 text-xs hidden md:table-cell">{form.updatedAt ? new Date(form.updatedAt).toLocaleDateString() : "—"}</TableCell>
                         <TableCell className="px-5 py-3">
                           <button onClick={() => setResponsesForm(form)} className="text-[#0047AB] font-semibold hover:underline text-sm">
                             {getResponseCount(form._id)}
