@@ -24,7 +24,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useLMS, type LMSRole } from "./LMSContext";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -220,10 +219,10 @@ function SidebarContent({
 // ─── Top Bar ──────────────────────────────────────────────────────────────────
 
 // ─── Notification bell ────────────────────────────────────────────────────────
-// Fetches on mount (so the unread badge is right from the first paint) and
-// again every time the dropdown opens (to pick up anything new since then).
-// Per the backend, each fetch's response reflects read state as of that
-// call, then flips everything to read server-side for next time.
+// Plain read-only feed for now — fetches on mount and again every time the
+// dropdown opens. No unread badge/read-state handling: the backend marks
+// everything as read as a side effect of fetching, so an "unread" indicator
+// here would just be misleading. Revisit once there's a real mark-read API.
 
 function NotificationBell() {
   const [, navigate] = useLocation();
@@ -247,18 +246,11 @@ function NotificationBell() {
     load();
   }, [load]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) load(); }}>
       <PopoverTrigger asChild>
         <button className="relative p-2 text-white/60 hover:text-white hover:bg-white/10 rounded-lg transition-colors">
           <Bell className="w-4 h-4" />
-          {unreadCount > 0 && (
-            <span className="absolute top-1 right-1 min-w-3.5 h-3.5 px-0.5 flex items-center justify-center bg-[#0047AB] rounded-full ring-2 ring-[#0F1C2E] text-[9px] font-bold text-white leading-none">
-              {unreadCount > 9 ? "9+" : unreadCount}
-            </span>
-          )}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0 max-h-96 overflow-y-auto">
@@ -275,10 +267,7 @@ function NotificationBell() {
               <button
                 key={n._id}
                 onClick={() => { setOpen(false); if (n.link) navigate(n.link); }}
-                className={cn(
-                  "w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors",
-                  !n.read && "bg-blue-50/60"
-                )}
+                className="w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors"
               >
                 <p className="text-sm font-semibold text-gray-800">{n.title}</p>
                 {n.message && <p className="text-xs text-gray-500 mt-0.5">{n.message}</p>}
@@ -296,16 +285,13 @@ function TopBar({
   title,
   breadcrumbs,
   userName,
-  isAuthenticated,
   onOpenMobileMenu,
 }: {
   title: string;
   breadcrumbs?: { label: string; href?: string }[];
   userName?: string | null;
-  isAuthenticated: boolean;
   onOpenMobileMenu: () => void;
 }) {
-  const { logout } = useLMS();
   const initials = getInitials(userName);
 
   return (
@@ -331,15 +317,6 @@ function TopBar({
       </div>
 
       <div className="flex items-center gap-2">
-        <Button
-          onClick={() => { logout(); window.location.href = "/lms/login"; }}
-          variant="ghost"
-          size="sm"
-          className="hidden lg:flex text-white/60 hover:text-white hover:bg-white/10 gap-1.5"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          {isAuthenticated ? "Sign Out" : "Sign In"}
-        </Button>
         <NotificationBell />
         <Avatar className="size-8 ring-1 ring-white/10">
           <AvatarFallback className="bg-[#0047AB] text-white text-xs font-bold">{initials}</AvatarFallback>
@@ -396,7 +373,6 @@ export function LMSLayout({ children, title, breadcrumbs }: LMSLayoutProps) {
           title={title}
           breadcrumbs={breadcrumbs}
           userName={user?.name}
-          isAuthenticated={isAuthenticated}
           onOpenMobileMenu={() => setMobileOpen(true)}
         />
 

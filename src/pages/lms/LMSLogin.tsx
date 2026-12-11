@@ -16,7 +16,7 @@
  *    has no magic-link endpoint, so that tab was UI with nothing behind it.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
   Shield,
@@ -80,6 +80,17 @@ function apiErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+/** Rejects weak passwords (digits-only, spaces-only, or missing letter/number variety). Returns a message, or null if strong enough. */
+function weakPasswordMessage(pw: string): string | null {
+  if (pw.length < 8) return "Password must be at least 8 characters.";
+  if (/^\s+$/.test(pw)) return "Password cannot be only spaces.";
+  if (/^\d+$/.test(pw)) return "Password cannot be only numbers.";
+  if (!/[a-zA-Z]/.test(pw) || !/\d/.test(pw)) return "Password must include both letters and numbers.";
+  return null;
+}
+
+const RESEND_OTP_COOLDOWN_SECONDS = 30;
+
 export default function LMSLogin() {
   const [, navigate] = useLocation();
   const { login } = useLMS();
@@ -137,6 +148,7 @@ export default function LMSLogin() {
   const [regOtp, setRegOtp] = useState("");
   const [verifyPending, setVerifyPending] = useState(false);
   const [resendPending, setResendPending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,8 +156,9 @@ export default function LMSLogin() {
       toast.error("Passwords do not match.");
       return;
     }
-    if (regPassword.length < 8) {
-      toast.error("Password must be at least 8 characters.");
+    const weakReason = weakPasswordMessage(regPassword);
+    if (weakReason) {
+      toast.error(weakReason);
       return;
     }
     setRegisterError(null);
@@ -191,6 +204,7 @@ export default function LMSLogin() {
     try {
       await resendOtp({ email: regEmail });
       toast.success("New code sent.");
+      setResendCooldown(RESEND_OTP_COOLDOWN_SECONDS);
     } catch (err) {
       toast.error(apiErrorMessage(err, "Couldn't resend the code."));
     } finally {
@@ -198,14 +212,30 @@ export default function LMSLogin() {
     }
   };
 
+  // Start the cooldown as soon as the verify step is reached (the register
+  // call itself sends the first code), then tick it down every second.
+  useEffect(() => {
+    if (registerStep === "verify") setResendCooldown(RESEND_OTP_COOLDOWN_SECONDS);
+  }, [registerStep]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => setResendCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
   // ── Forgot Password ──────────────────────────────────────────────────────
   const [forgotStep, setForgotStep] = useState<ForgotStep>("request");
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotOtp, setForgotOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showNewPasswordConfirm, setShowNewPasswordConfirm] = useState(false);
   const [forgotPending, setForgotPending] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotResendPending, setForgotResendPending] = useState(false);
+  const [forgotResendCooldown, setForgotResendCooldown] = useState(0);
 
   const handleForgotRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -222,6 +252,31 @@ export default function LMSLogin() {
       setForgotPending(false);
     }
   };
+
+  const handleResendForgotOtp = async () => {
+    setForgotResendPending(true);
+    try {
+      await forgotPassword({ email: forgotEmail });
+      toast.success("New code sent.");
+      setForgotResendCooldown(RESEND_OTP_COOLDOWN_SECONDS);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Couldn't resend the code."));
+    } finally {
+      setForgotResendPending(false);
+    }
+  };
+
+  // Start the cooldown as soon as the verify step is reached (the initial
+  // request already sent the first code), then tick it down every second.
+  useEffect(() => {
+    if (forgotStep === "verify") setForgotResendCooldown(RESEND_OTP_COOLDOWN_SECONDS);
+  }, [forgotStep]);
+
+  useEffect(() => {
+    if (forgotResendCooldown <= 0) return;
+    const timer = setInterval(() => setForgotResendCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [forgotResendCooldown]);
 
   const handleForgotVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,8 +299,9 @@ export default function LMSLogin() {
       toast.error("Passwords do not match.");
       return;
     }
-    if (newPassword.length < 8) {
-      toast.error("Password must be at least 8 characters.");
+    const weakReason = weakPasswordMessage(newPassword);
+    if (weakReason) {
+      toast.error(weakReason);
       return;
     }
     setForgotError(null);
@@ -257,6 +313,7 @@ export default function LMSLogin() {
       setTab("password");
       setForgotStep("request");
       setForgotEmail(""); setForgotOtp(""); setNewPassword(""); setNewPasswordConfirm("");
+      setShowNewPassword(false); setShowNewPasswordConfirm(false);
     } catch (err) {
       setForgotError(apiErrorMessage(err, "Couldn't reset the password."));
     } finally {
@@ -499,13 +556,27 @@ export default function LMSLogin() {
                   >
                     {forgotPending ? <><Loader2 className="w-4 h-4 animate-spin" /> Verifying...</> : "Verify Code"}
                   </Button>
-                  <button
-                    type="button"
-                    onClick={() => setForgotStep("request")}
-                    className="w-full text-gray-400 hover:text-[#0047AB] text-xs transition-colors py-1"
-                  >
-                    ← Use a different email
-                  </button>
+                  <div className="flex items-center justify-between text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setForgotStep("request")}
+                      className="text-gray-400 hover:text-[#0047AB] transition-colors"
+                    >
+                      ← Use a different email
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResendForgotOtp}
+                      disabled={forgotResendPending || forgotResendCooldown > 0}
+                      className="text-gray-400 hover:text-[#0047AB] transition-colors disabled:opacity-50"
+                    >
+                      {forgotResendPending
+                        ? "Sending…"
+                        : forgotResendCooldown > 0
+                        ? `Resend code in ${forgotResendCooldown}s`
+                        : "Resend code"}
+                    </button>
+                  </div>
                 </form>
               )}
 
@@ -520,14 +591,21 @@ export default function LMSLogin() {
                       <Lock className={inputIconClass} />
                       <Input
                         id="new-password"
-                        type="password"
+                        type={showNewPassword ? "text" : "password"}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         placeholder="••••••••"
                         required
                         minLength={8}
-                        className={inputFieldClass}
+                        className={cn(inputFieldClass, "pr-12")}
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                      >
+                        {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
                     </div>
                   </div>
                   <div className="space-y-1.5">
@@ -538,13 +616,20 @@ export default function LMSLogin() {
                       <Lock className={inputIconClass} />
                       <Input
                         id="new-password-confirm"
-                        type="password"
+                        type={showNewPasswordConfirm ? "text" : "password"}
                         value={newPasswordConfirm}
                         onChange={(e) => setNewPasswordConfirm(e.target.value)}
                         placeholder="••••••••"
                         required
-                        className={inputFieldClass}
+                        className={cn(inputFieldClass, "pr-12")}
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPasswordConfirm(!showNewPasswordConfirm)}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                      >
+                        {showNewPasswordConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
                     </div>
                   </div>
                   <FieldError message={forgotError} />
@@ -735,10 +820,14 @@ export default function LMSLogin() {
                     <button
                       type="button"
                       onClick={handleResendOtp}
-                      disabled={resendPending}
+                      disabled={resendPending || resendCooldown > 0}
                       className="text-gray-400 hover:text-[#0047AB] transition-colors disabled:opacity-50"
                     >
-                      {resendPending ? "Sending…" : "Resend code"}
+                      {resendPending
+                        ? "Sending…"
+                        : resendCooldown > 0
+                        ? `Resend code in ${resendCooldown}s`
+                        : "Resend code"}
                     </button>
                   </div>
                 </form>

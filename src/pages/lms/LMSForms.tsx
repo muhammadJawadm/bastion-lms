@@ -89,9 +89,7 @@ function CreateFormModal({ companyId, ownerId, onClose, onCreated }: {
             <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="What is this form for?" className="resize-none focus-visible:border-[#0047AB] focus-visible:ring-[#0047AB]/20" />
           </div>
           <DialogFooter className="pt-2 sm:justify-stretch">
-            <Button type="button" variant="outline" onClick={onClose} className="flex-1 h-auto py-3 border-gray-200 text-gray-600 font-bold text-sm uppercase tracking-wide">
-              Cancel
-            </Button>
+           
             <Button type="submit" disabled={isPending} className="flex-1 h-auto py-3 bg-[#0047AB] hover:bg-[#1E90FF] text-white font-bold text-sm uppercase tracking-wide gap-2">
               {isPending ? <><Loader2 size={14} className="animate-spin" /> Creating...</> : "Create Form"}
             </Button>
@@ -161,9 +159,7 @@ function EditFormModal({ form, onClose, onSaved }: { form: FormRecord; onClose: 
             </div>
           </div>
           <DialogFooter className="pt-2 sm:justify-stretch">
-            <Button type="button" variant="outline" onClick={onClose} className="flex-1 h-auto py-3 border-gray-200 text-gray-600 font-bold text-sm uppercase tracking-wide">
-              Cancel
-            </Button>
+            
             <Button type="submit" disabled={isPending} className="flex-1 h-auto py-3 bg-[#0047AB] hover:bg-[#1E90FF] text-white font-bold text-sm uppercase tracking-wide gap-2">
               {isPending ? <><Loader2 size={14} className="animate-spin" /> Saving...</> : "Save Changes"}
             </Button>
