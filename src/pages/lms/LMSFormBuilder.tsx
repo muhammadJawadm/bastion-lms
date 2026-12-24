@@ -18,7 +18,7 @@ import {
   ArrowLeft, Plus, Loader2, Save, Eye, GripVertical, Trash2, Copy,
   Table as TableIcon, ListChecks, X,
   Type, Hash, Calendar, ChevronDownSquare, CircleCheck, ToggleLeft, CheckSquare,
-  Info, AlertTriangle,
+  Camera, Info, AlertTriangle,
   Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -56,7 +56,7 @@ type InstructionItem = Extract<FormItemRecord, { kind: "instruction" }>;
 const FIELD_TYPE_ICONS: Record<FormFieldType, React.ElementType> = {
   short_text: Type, long_text: Type, number: Hash, date: Calendar, datetime: Calendar,
   dropdown: ChevronDownSquare, multiple_choice: CircleCheck, yes_no: ToggleLeft, yes_no_na: ToggleLeft,
-  checkbox: CheckSquare, instruction: Info,
+  checkbox: CheckSquare, photo: Camera, instruction: Info,
 };
 
 function fieldIcon(type: string): React.ElementType {

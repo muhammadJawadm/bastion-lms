@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import type { AnswerSetRecord, FormFieldRecord, FormRecord } from "@/lib/api";
 import type { LogicAction, LogicRule } from "./types";
 import { answerEquals, evaluateLogic, isAnswerEmpty, type FieldAnswer, type FieldAnswers } from "./logic";
+import { PhotoField } from "./PhotoField";
 
 type PreviewDevice = "desktop" | "mobile";
 
@@ -145,6 +146,10 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
             ))}
           </div>
         );
+        break;
+      case "photo":
+        // preview only: the picture stays in the browser, nothing is uploaded
+        control = <PhotoField value={text} onChange={(v) => setAnswer(field._id, v)} simulate invalid={isMissing} />;
         break;
       default:
         control = <Input value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;

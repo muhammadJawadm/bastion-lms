@@ -8,7 +8,7 @@
    generating a real file.
    ============================================================ */
 import { useState } from "react";
-import { X, Shield, AlertTriangle, Check } from "lucide-react";
+import { X, Shield, AlertTriangle, Check, Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,7 @@ function sampleAnswer(field: FormFieldRecord, answerSets: AnswerSetRecord[]): st
     case "yes_no": return "Yes";
     case "yes_no_na": return "N/A";
     case "checkbox": return resolvedOptions.slice(0, 2).join(", ") || "—";
+    case "photo": return "[Photo attached]";
     default: return "—";
   }
 }
@@ -158,10 +159,12 @@ export function CompletedReportPreview({ form, answerSets, onUpdateLayout, onClo
                         {item.fields.map((field) => {
                           const answer = sampleAnswer(field, answerSets);
                           const flagged = isFlagged(field, answer);
+                          if (field.type === "photo" && !layout.sections.media) return null;
                           return (
                             <div key={field._id} className={cn("flex items-start justify-between text-sm py-1", flagged && layout.sections.flaggedItems && "bg-red-50 -mx-1 px-1 rounded")}>
                               <span className="text-gray-500">{field.label}</span>
                               <span className={cn("font-medium text-right flex items-center gap-1", flagged && layout.sections.flaggedItems && "text-red-600")}>
+                                {field.type === "photo" && <Camera size={12} />}
                                 {answer}
                                 {flagged && layout.sections.flaggedItems && <AlertTriangle size={12} />}
                               </span>

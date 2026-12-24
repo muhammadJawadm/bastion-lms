@@ -21,6 +21,7 @@ export type FormFieldType =
   | "yes_no"
   | "yes_no_na"
   | "checkbox"
+  | "photo"
   | "instruction";
 
 /** A single form field (question). */
@@ -160,6 +161,7 @@ export const FIELD_TYPE_LABELS: Record<FormFieldType, string> = {
   yes_no: "Yes / No",
   yes_no_na: "Yes / No / N/A",
   checkbox: "Checkbox (Select All)",
+  photo: "Photo Upload",
   instruction: "Instruction (display only)",
 };
 

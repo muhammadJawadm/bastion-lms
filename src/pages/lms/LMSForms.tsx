@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { ReportLayoutConfig } from "./formBuilder/types";
 import { DEFAULT_REPORT_LAYOUT } from "./formBuilder/types";
+import { isHttpUrl } from "./formBuilder/PhotoField";
 
 type ViewTab = "all" | "draft" | "published" | "responses";
 
@@ -248,7 +249,11 @@ function ResponsesModal({ form, peopleById, onClose, onOpenReport }: {
                       <span className={cn("font-semibold uppercase tracking-wide", a.flagged ? "text-red-500" : "text-gray-400")}>
                         {fieldLabels[a.fieldId]?.label ?? a.fieldId}:{" "}
                       </span>
-                      <span className="text-gray-700">{[a.value].flat().join(", ")}</span>
+                      {fieldLabels[a.fieldId]?.type === "photo" && isHttpUrl(String(a.value)) ? (
+                        <img src={String(a.value)} alt="" className="mt-1 h-12 w-12 rounded border border-gray-200 object-cover" />
+                      ) : (
+                        <span className="text-gray-700">{[a.value].flat().join(", ")}</span>
+                      )}
                     </div>
                   ))}
                   {r.answers.length > 4 && <p className="text-[11px] text-[#0047AB] font-semibold">+{r.answers.length - 4} more — view full report</p>}
@@ -544,11 +549,16 @@ function ResponseReportModal({ form, responseId, peopleById, companyName, onClos
                       <div key={item._id} className="space-y-1.5 my-2">
                         {item.fields.map((field) => {
                           const { value: answer, flagged } = resolveAnswer(response.answers, field._id);
+                          if (field.type === "photo" && !layout.sections.media) return null;
                           return (
                             <div key={field._id} className={cn("flex items-start justify-between text-sm py-1", flagged && layout.sections.flaggedItems && "bg-red-50 -mx-1 px-1 rounded")}>
                               <span className="text-gray-500">{field.label}</span>
                               <span className={cn("font-medium text-right flex items-center gap-1", flagged && layout.sections.flaggedItems && "text-red-600")}>
-                                {answer}
+                                {field.type === "photo" && isHttpUrl(answer) ? (
+                                  <a href={answer} target="_blank" rel="noreferrer" title="Open photo">
+                                    <img src={answer} alt={field.label} className="h-28 max-w-55 rounded-md border border-gray-200 object-cover" />
+                                  </a>
+                                ) : answer}
                                 {flagged && layout.sections.flaggedItems && <AlertTriangle size={12} />}
                               </span>
                             </div>

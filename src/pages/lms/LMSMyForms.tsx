@@ -29,6 +29,7 @@ import {
 import { formatDueDate } from "@/lib/dates";
 import type { LogicRule } from "./formBuilder/types";
 import { evaluateLogic, isAnswerEmpty, type FieldAnswer, type FieldAnswers } from "./formBuilder/logic";
+import { PhotoField } from "./formBuilder/PhotoField";
 
 const STATUS_BADGE: Record<string, string> = {
   assigned: "bg-gray-100 text-gray-600",
@@ -69,6 +70,16 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
   const [tableRows, setTableRows] = useState<Record<string, { cells: Record<string, string> }[]>>({});
   const [missingRequired, setMissingRequired] = useState<Set<string>>(new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** Photo fields currently uploading, so Next/Submit waits for them. */
+  const [uploading, setUploading] = useState<Set<string>>(new Set());
+  const setFieldUploading = useCallback((fieldId: string, busy: boolean) => {
+    setUploading((prev) => {
+      if (prev.has(fieldId) === busy) return prev;
+      const next = new Set(prev);
+      if (busy) next.add(fieldId); else next.delete(fieldId);
+      return next;
+    });
+  }, []);
 
   const currentPage = pages[pageIndex];
   const { hidden, followups, skipTarget } = useMemo(() => evaluateLogic(logic, answers), [logic, answers]);
@@ -121,6 +132,10 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
   };
 
   const handleNext = () => {
+    if (uploading.size > 0) {
+      toast.error("Wait for the photo to finish uploading.");
+      return;
+    }
     const missing = findMissingRequired(currentPage);
     if (missing.length > 0) {
       setMissingRequired(new Set(missing));
@@ -213,6 +228,16 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
               </label>
             ))}
           </div>
+        );
+        break;
+      case "photo":
+        control = (
+          <PhotoField
+            value={text}
+            onChange={(v) => setAnswer(field._id, v)}
+            onBusyChange={(busy) => setFieldUploading(field._id, busy)}
+            invalid={isMissing}
+          />
         );
         break;
       default:
