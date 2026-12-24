@@ -134,7 +134,7 @@ function Router() {
       <Route path="/lms/change-password" component={requireAuth(LMSChangePassword)} />
       <Route path="/lms/dashboard" component={requireAuth(LMSDashboard)} />
       <Route path="/lms/courses" component={requireAuth(LMSCourses, ADMIN_ROLES)} />
-      <Route path="/lms/course-library" component={requireAuth(LMSCourseLibrary)} />
+      <Route path="/lms/course-library" component={requireAuth(LMSCourseLibrary, ADMIN_ROLES)} />
       <Route path="/lms/forms" component={requireAuth(LMSForms, ADMIN_ROLES)} />
       <Route path="/lms/my-forms" component={requireAuth(LMSMyForms)} />
       <Route path="/lms/forms/builder/:id" component={requireAuth(LMSFormBuilder, ADMIN_ROLES)} />

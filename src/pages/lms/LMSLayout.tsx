@@ -57,7 +57,6 @@ const EMPLOYEE_NAV_ITEMS: NavItem[] = [
   { label: "Dashboard",      icon: LayoutDashboard,   href: "/lms/dashboard" },
   { label: "My Training",    icon: BookOpen,          href: "/lms/my-training" },
   { label: "My Forms",       icon: ClipboardCheck,    href: "/lms/my-forms" },
-  { label: "Course Library", icon: Library,           href: "/lms/course-library" },
 ];
 
 function navItemsForRole(role: LMSRole): NavItem[] {

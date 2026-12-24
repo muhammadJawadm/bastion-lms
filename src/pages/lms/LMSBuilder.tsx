@@ -758,7 +758,7 @@ export default function LMSBuilder() {
         type: b.type as BlockType,
         data: (b.data ?? {}) as BlockData,
         sortOrder: b.sortOrder ?? 0,
-      }));
+      })).sort((a, b) => a.sortOrder - b.sortOrder);
       setBlocks(draftBlocks);
       setBlocksDirty(false);
       // Reset undo/redo history for the newly loaded lesson.
@@ -990,8 +990,15 @@ export default function LMSBuilder() {
     updateBlockData(activeBlockId, updatedData as BlockData);
   }, [activeBlockId, blocks, updateBlockData]);
 
+  /** Unsaved course settings: a reload (adding a lesson, etc.) must not overwrite them. */
+  const settingsDirtyRef = useRef(false);
+  const editSetting = <T,>(set: (value: T) => void) => (value: T) => {
+    settingsDirtyRef.current = true;
+    set(value);
+  };
+
   useEffect(() => {
-    if (course) {
+    if (course && !settingsDirtyRef.current) {
       setCourseTitle(course.title);
       setCourseDesc(course.description ?? "");
       setCourseCategory(course.category ?? "");
@@ -1018,6 +1025,7 @@ export default function LMSBuilder() {
     mutateAsync: async (input: { id: string } & Partial<Course>) => {
       const { id, title, description, category, status, durationMinutes, passScore, issuesCertificate, certificateTitle } = input;
       await updateCourseSettings({ courseId: id, title, description, category, status, durationMinutes, passScore, issuesCertificate, certificateTitle });
+      settingsDirtyRef.current = false;
       toast.success("Course settings saved");
       await loadCourse();
     },
@@ -1073,7 +1081,7 @@ export default function LMSBuilder() {
           }
           await loadCourse();
           setShowAddLesson(null);
-          setActiveLesson({ ...created, id: created._id });
+          await leaveLesson(() => setActiveLesson({ ...created, id: created._id }));
           setExpandedLessons(prev => { const n = new Set(Array.from(prev)); n.add(created._id); return n; });
           setNewLessonTitle("");
           toast.success("Lesson created");
@@ -1130,7 +1138,6 @@ export default function LMSBuilder() {
   }, [allLessons, modules]);
   const sortedModules = useMemo(() => [...modules].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)), [modules]);
   const totalLessons = allLessons.length;
-  const totalMinutes = allLessons.reduce((s, l) => s + (l.durationMinutes ?? 0), 0);
 
   /** The currently active page (block) */
   const activeBlock = useMemo(
@@ -1138,41 +1145,84 @@ export default function LMSBuilder() {
     [blocks, activeBlockId]
   );
 
-  const handleSaveLesson = useCallback(async () => {
-    if (!activeLesson) return;
+  /** The latest edits, so a save that finishes late can tell what changed meanwhile. */
+  const latestBlocksRef = useRef(blocks);
+  latestBlocksRef.current = blocks;
+  const latestTitleRef = useRef({ lessonTitle, lessonRequired });
+  latestTitleRef.current = { lessonTitle, lessonRequired };
+  const saveChainRef = useRef<Promise<boolean>>(Promise.resolve(true));
+
+  // Keep the loaded course in step with the page list (edits, adds, removes,
+  // reorders), or reopening a lesson shows, and later re-saves, stale pages.
+  useEffect(() => {
+    const lessonId = activeLesson?.id;
+    if (!lessonId || blocks.some(b => b.lessonId !== lessonId)) return;
+    setCourse(prev => prev ? {
+      ...prev,
+      lessons: (prev.lessons ?? []).map(l => l._id !== lessonId ? l : {
+        ...l,
+        blocks: blocks.map((b, i) => ({ ...(l.blocks ?? []).find(x => x._id === b.dbId), _id: b.dbId!, type: b.type, data: b.data as never, sortOrder: i })),
+      }),
+    } : prev);
+    // only when the pages change; switching lessons is handled by the loader
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocks]);
+
+  const saveLesson = async (): Promise<boolean> => {
+    if (!activeLesson) return true;
+    const lessonId = activeLesson.id;
+    const saved = latestBlocksRef.current;
+    if (saved.some(b => b.lessonId !== lessonId)) return true;
+    const { lessonTitle: title, lessonRequired: isRequired } = latestTitleRef.current;
+    const reordered = blocksDirty;
     setIsSaving(true);
     setSaveStatus("saving");
     try {
-      await updateLesson.mutateAsync({
-        id: activeLesson.id,
-        title: lessonTitle,
-        isRequired: lessonRequired,
-      });
+      await updateLesson.mutateAsync({ id: lessonId, title, isRequired });
 
-      const dirtyBlocks = blocks.filter(b => b.isDirty && b.dbId);
+      const dirtyBlocks = saved.filter(b => b.isDirty && b.dbId);
       await Promise.all(dirtyBlocks.map(b =>
-        updateBlock.mutateAsync({ lessonId: activeLesson.id, id: b.dbId!, data: b.data })
+        updateBlock.mutateAsync({ lessonId, id: b.dbId!, data: b.data })
       ));
 
-      if (blocksDirty && blocks.length > 0) {
+      if (reordered && saved.length > 0) {
         await reorderBlocksMutation.mutateAsync({
-          lessonId: activeLesson.id,
-          orderedIds: blocks.map(b => b.dbId!).filter(Boolean),
+          lessonId,
+          orderedIds: saved.map(b => b.dbId!).filter(Boolean),
         });
       }
 
-      setBlocks(prev => prev.map(b => ({ ...b, isDirty: false })));
-      setBlocksDirty(false);
-      setActiveLesson((prev) => prev ? { ...prev, isDirty: false } : prev);
+      setCourse(prev => prev ? {
+        ...prev,
+        lessons: (prev.lessons ?? []).map(l => l._id !== lessonId ? l : { ...l, title, isRequired }),
+      } : prev);
+
+      // Only what was actually sent is now clean. Anything typed while the
+      // request was running is a new object and stays dirty.
+      const changedSince = latestBlocksRef.current !== saved;
+      setBlocks(prev => prev.map(b => (saved.includes(b) ? { ...b, isDirty: false } : b)));
+      if (!changedSince) setBlocksDirty(false);
+      const latest = latestTitleRef.current;
+      if (latest.lessonTitle === title && latest.lessonRequired === isRequired) {
+        setActiveLesson((prev) => prev && prev.id === lessonId ? { ...prev, isDirty: false } : prev);
+      }
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 2000);
+      return true;
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to save lesson");
       setSaveStatus("idle");
+      return false;
     } finally {
       setIsSaving(false);
     }
-  }, [activeLesson, lessonTitle, lessonRequired, updateLesson, blocks, blocksDirty, updateBlock, reorderBlocksMutation]);
+  };
+
+  // one save at a time, so an older request can never land after a newer one
+  const handleSaveLesson = () => {
+    saveChainRef.current = saveChainRef.current.then(saveLesson);
+    return saveChainRef.current;
+  };
 
   const isDirty = (activeLesson?.isDirty ?? false) || blocksDirty || blocks.some(b => b.isDirty);
 
@@ -1184,7 +1234,23 @@ export default function LMSBuilder() {
     if (!activeLesson || !isDirty) return;
     const t = setTimeout(() => { void handleSaveLesson(); }, 1200);
     return () => clearTimeout(t);
-  }, [isDirty, activeLesson, handleSaveLesson]);
+    // restarts on every edit, so it fires after typing settles
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDirty, activeLesson, blocks, lessonTitle, lessonRequired]);
+
+  // warn before closing the tab with unsaved work
+  useEffect(() => {
+    if (!isDirty && !settingsDirtyRef.current) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  });
+
+  /** Save the lesson being left before showing another one. */
+  const leaveLesson = async (open: () => void) => {
+    if (activeLesson && isDirty && !(await handleSaveLesson())) return;
+    open();
+  };
 
   const handleSaveCourse = useCallback(async () => {
     setIsSaving(true);
@@ -1208,9 +1274,17 @@ export default function LMSBuilder() {
   }, [courseId, courseTitle, courseDesc, courseCategory, coursePassScore, courseIssuesCert, courseCertTitle, courseDuration, courseStatus, updateCourse]);
 
   const handlePublish = useCallback(async () => {
+    if (activeLesson && isDirty && !(await handleSaveLesson())) return;
     setIsSaving(true);
     try {
-      await updateCourse.mutateAsync({ id: courseId, status: "published" });
+      await updateCourse.mutateAsync({
+        id: courseId,
+        ...(settingsDirtyRef.current ? {
+          title: courseTitle, description: courseDesc, category: courseCategory.trim(), passScore: coursePassScore,
+          issuesCertificate: courseIssuesCert, certificateTitle: courseCertTitle, durationMinutes: courseDuration,
+        } : {}),
+        status: "published",
+      });
       setCourseStatus("published");
       setShowPublishedScreen(true); // Show published confirmation screen
     } catch (err) {
@@ -1218,7 +1292,7 @@ export default function LMSBuilder() {
     } finally {
       setIsSaving(false);
     }
-  }, [courseId, updateCourse]);
+  }, [courseId, updateCourse, activeLesson, isDirty, handleSaveLesson, courseTitle, courseDesc, courseCategory, coursePassScore, courseIssuesCert, courseCertTitle, courseDuration]);
 
   const toggleLesson = (id: string) => {
     setExpandedLessons(prev => {
@@ -1275,7 +1349,7 @@ export default function LMSBuilder() {
         </div>
         <div className="ml-auto flex items-center gap-2">
           {isDirty && <span className="text-amber-400 text-xs font-body hidden md:flex items-center gap-1">● Unsaved changes</span>}
-          <span className="text-blue-300 text-xs font-body hidden md:block">{totalLessons} lesson{totalLessons !== 1 ? "s" : ""} · {totalMinutes} min</span>
+          <span className="text-blue-300 text-xs font-body hidden md:block">{totalLessons} lesson{totalLessons !== 1 ? "s" : ""} · {courseDuration} min</span>
 
           {/* Preview as Learner — always visible */}
           <Button
@@ -1359,10 +1433,10 @@ export default function LMSBuilder() {
                     isActive={isActive}
                     isExpanded={isExpanded}
                     pageCount={pageCount}
-                    onClick={() => {
+                    onClick={() => void leaveLesson(() => {
                       setActiveLesson({ ...lesson });
                       setExpandedLessons(prev => { const n = new Set(Array.from(prev)); n.add(lesson.id); return n; });
-                    }}
+                    })}
                     onDelete={() => deleteLesson.mutate({ id: lesson.id })}
                     onToggle={() => toggleLesson(lesson.id)}
                   />
@@ -1422,10 +1496,10 @@ export default function LMSBuilder() {
                           isActive={isActive}
                           isExpanded={isExpanded}
                           pageCount={pageCount}
-                          onClick={() => {
+                          onClick={() => void leaveLesson(() => {
                             setActiveLesson({ ...lesson });
                             setExpandedLessons(prev => { const n = new Set(Array.from(prev)); n.add(lesson.id); return n; });
-                          }}
+                          })}
                           onDelete={() => deleteLesson.mutate({ id: lesson.id })}
                           onToggle={() => toggleLesson(lesson.id)}
                         />
@@ -1478,7 +1552,7 @@ export default function LMSBuilder() {
               <BookOpen size={12} />Add Lesson
             </button>
             <button
-              onClick={() => { setActiveLesson(null); setRightPanel("course"); }}
+              onClick={() => void leaveLesson(() => { setActiveLesson(null); setRightPanel("course"); })}
               className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-gray-500 hover:text-[#0047AB] hover:bg-blue-50 text-xs font-body transition-colors"
             >
               <Settings size={12} />Course Settings
@@ -1762,12 +1836,12 @@ export default function LMSBuilder() {
               <CourseSettingsPanel
                 title={courseTitle} description={courseDesc} category={courseCategory} passScore={coursePassScore}
                 issuesCertificate={courseIssuesCert} certificateTitle={courseCertTitle} duration={courseDuration} status={courseStatus}
-                onTitleChange={setCourseTitle} onDescChange={setCourseDesc} onCategoryChange={setCourseCategory}
-                onPassScoreChange={setCoursePassScore} onIssuesCertChange={setCourseIssuesCert}
-                onCertificateTitleChange={setCourseCertTitle}
-                onDurationChange={setCourseDuration} onStatusChange={setCourseStatus}
+                onTitleChange={editSetting(setCourseTitle)} onDescChange={editSetting(setCourseDesc)} onCategoryChange={editSetting(setCourseCategory)}
+                onPassScoreChange={editSetting(setCoursePassScore)} onIssuesCertChange={editSetting(setCourseIssuesCert)}
+                onCertificateTitleChange={editSetting(setCourseCertTitle)}
+                onDurationChange={editSetting(setCourseDuration)} onStatusChange={editSetting(setCourseStatus)}
                 onSave={handleSaveCourse} isSaving={isSaving}
-                totalLessons={totalLessons} totalMinutes={totalMinutes}
+                totalLessons={totalLessons} totalMinutes={courseDuration}
               />
             )}
           </div>

@@ -1,17 +1,6 @@
 /**
  * @file LMSFormBuilder.tsx
  * @description Form Builder for the Bastion LMS Company Admin.
- *
- * Modeled on the Course Builder's three-pane layout (`LMSBuilder.tsx`):
- *  LEFT   — Page list (add / duplicate / delete / drag-reorder)
- *  CENTER — Active page's sections/tables/instructions, with a field picker
- *  RIGHT  — Selected item's settings, or the form's conditional-logic rules
- *
- * Wired to the real backend (`src/lib/api.ts`). Structural actions (add/
- * delete page/item/field/column) call their endpoint immediately; free-text
- * edits (titles, labels, help text, option text) are debounced per-target so
- * typing doesn't spam requests. `logic`/`reportLayout` are opaque blobs the
- * backend just stores — PATCHed as a single debounced blob on `Form`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
@@ -194,27 +183,79 @@ export default function LMSFormBuilder() {
     getAnswerSets().then((res) => setAnswerSets(res.data)).catch(() => {});
   }, []);
 
-  // ── Per-target debounce for free-text edits (title/label/help text/etc). ──
-  const debounceTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const debouncedSave = useCallback((key: string, fn: () => Promise<unknown>) => {
-    if (debounceTimers.current[key]) clearTimeout(debounceTimers.current[key]);
-    setSaveStatus("saving");
-    debounceTimers.current[key] = setTimeout(() => {
-      fn()
-        .then(() => {
-          setSaveStatus("saved");
-          setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 1500);
-        })
-        .catch((err) => {
-          toast.error(err instanceof ApiError ? err.message : "Failed to save");
-          setSaveStatus("idle");
+  // ── Per-target debounced saving (title/label/help text/required/etc). ──
+  // Edits to the same target are MERGED while waiting — replacing the pending
+  // save dropped every earlier property (label lost when help was typed next).
+  // Requests for one target also run one after another, so an older one can
+  // never land last.
+  const pendingSaves = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; patch: object; send: (patch: any) => Promise<unknown> }>());
+  const saveChains = useRef(new Map<string, Promise<unknown>>());
+  const inFlight = useRef(0);
+
+  const flushSave = useCallback((key: string) => {
+    const pending = pendingSaves.current.get(key);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingSaves.current.delete(key);
+    inFlight.current += 1;
+    const run = (saveChains.current.get(key) ?? Promise.resolve())
+      .then(() => pending.send(pending.patch))
+      .then(() => {
+        inFlight.current -= 1;
+        if (inFlight.current > 0 || pendingSaves.current.size > 0) return;
+        setSaveStatus("saved");
+        setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 1500);
+      })
+      .catch((err) => {
+        inFlight.current -= 1;
+        setSaveStatus("idle");
+        toast.error(err instanceof ApiError ? err.message : "Failed to save", {
+          duration: 15000,
+          action: {
+            label: "Retry",
+            onClick: () => {
+              // anything typed since wins over the values that failed
+              const newer = pendingSaves.current.get(key);
+              if (newer) newer.patch = { ...pending.patch, ...newer.patch };
+              else pendingSaves.current.set(key, { ...pending, timer: setTimeout(() => {}, 0) });
+              flushSave(key);
+            },
+          },
         });
-    }, 700);
+      });
+    saveChains.current.set(key, run);
   }, []);
+
+  const debouncedSave = useCallback(<P extends object>(key: string, patch: P, send: (merged: P) => Promise<unknown>) => {
+    const previous = pendingSaves.current.get(key);
+    if (previous) clearTimeout(previous.timer);
+    setSaveStatus("saving");
+    pendingSaves.current.set(key, {
+      patch: { ...previous?.patch, ...patch },
+      send,
+      timer: setTimeout(() => flushSave(key), 700),
+    });
+  }, [flushSave]);
+
+  // Don't lose the last edit when leaving the builder or closing the tab.
+  useEffect(() => {
+    const pending = pendingSaves.current;
+    const warn = (e: BeforeUnloadEvent) => {
+      if (pending.size === 0 && inFlight.current === 0) return;
+      Array.from(pending.keys()).forEach(flushSave);
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      Array.from(pending.keys()).forEach(flushSave);
+    };
+  }, [flushSave]);
 
   // ── Form-level blob fields (title/description/logic/reportLayout) ──
   const saveFormBlob = useCallback((patch: Partial<{ title: string; description: string; logic: unknown[]; reportLayout: unknown }>) => {
-    debouncedSave("form", () => updateForm(formId, patch));
+    debouncedSave("form", patch, (merged) => updateForm(formId, merged));
   }, [formId, debouncedSave]);
 
   const updatePagesLocal = (nextPages: FormPageRecord[]) => {
@@ -337,7 +378,7 @@ export default function LMSFormBuilder() {
 
   const handlePageTitleChange = (pageId: string, title: string) => {
     updatePagesLocal(pages.map((p) => (p._id === pageId ? { ...p, title } : p)));
-    debouncedSave(`page:${pageId}`, () => updateFormPage(formId, pageId, { title }));
+    debouncedSave(`page:${pageId}`, { title }, (merged) => updateFormPage(formId, pageId, merged));
   };
 
   // ── Page item mutations ──
@@ -368,13 +409,13 @@ export default function LMSFormBuilder() {
   const handleItemTitleChange = (item: SectionItem | TableItem, title: string) => {
     if (!activePage || !form) return;
     updatePageItemsLocal(activePage._id, activePage.items.map((i) => (i._id === item._id ? { ...i, title } : i)));
-    debouncedSave(`item:${item._id}`, () => updateFormItem(form._id, activePage._id, item._id, { title }));
+    debouncedSave(`item:${item._id}`, { title }, (merged) => updateFormItem(form._id, activePage._id, item._id, merged));
   };
 
   const handleInstructionBodyChange = (item: InstructionItem, body: string) => {
     if (!activePage || !form) return;
     updatePageItemsLocal(activePage._id, activePage.items.map((i) => (i._id === item._id ? { ...i, body } : i)));
-    debouncedSave(`item:${item._id}`, () => updateFormItem(form._id, activePage._id, item._id, { body }));
+    debouncedSave(`item:${item._id}`, { body }, (merged) => updateFormItem(form._id, activePage._id, item._id, merged));
   };
 
   const handleAddField = async (sectionId: string, type: FormFieldType) => {
@@ -419,7 +460,7 @@ export default function LMSFormBuilder() {
     updatePageItemsLocal(activePage._id, items);
     const sectionItem = activePage.items.find((i): i is SectionItem => i.kind === "section" && i.fields.some((f) => f._id === fieldId));
     if (!sectionItem) return;
-    debouncedSave(`field:${fieldId}`, () => updateFormField(form._id, activePage._id, sectionItem._id, fieldId, patch));
+    debouncedSave(`field:${fieldId}`, patch, (merged) => updateFormField(form._id, activePage._id, sectionItem._id, fieldId, merged));
   };
 
   // ── Table columns ──
@@ -437,7 +478,7 @@ export default function LMSFormBuilder() {
     updatePageItemsLocal(activePage._id, activePage.items.map((i) =>
       i._id === table._id ? { ...i, columns: (i as TableItem).columns.map((c) => (c._id === columnId ? { ...c, label } : c)) } : i
     ));
-    debouncedSave(`column:${columnId}`, () => updateFormColumn(form._id, activePage._id, table._id, columnId, { label }));
+    debouncedSave(`column:${columnId}`, { label }, (merged) => updateFormColumn(form._id, activePage._id, table._id, columnId, merged));
   };
   const handleRemoveColumn = async (table: TableItem, columnId: string) => {
     if (!activePage || !form) return;

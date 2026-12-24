@@ -1,20 +1,3 @@
-/**
- * LMSLogin — Bastion LMS
- *
- * Real authentication against the backend in
- * `Bastion-LMS.postman_collection.json` (via `src/lib/api.ts`):
- *  - Sign In: POST /users/login. A 403 here means the account was never
- *    OTP-verified — this app offers to pick that verification back up
- *    rather than dead-ending.
- *  - Create Account: POST /users/register creates the Company + its first
- *    client_admin together and returns NO token (OTP-gated) — this page
- *    always follows it with an inline "enter the code" step, then chains
- *    into POST /users/login once verified so the admin lands signed in
- *    without re-typing their password.
- *  - Forgot Password: the real 3-step reset flow (request → verify OTP →
- *    set new password). Replaces the old "Magic Link" tab — the backend
- *    has no magic-link endpoint, so that tab was UI with nothing behind it.
- */
 
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -65,7 +48,7 @@ function FieldError({ message }: { message?: string | null }) {
   if (!message) return null;
   return (
     <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
-      <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
+      <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
       <p className="text-red-600 text-sm">{message}</p>
     </div>
   );
@@ -119,7 +102,9 @@ export default function LMSLogin() {
       toast.success(`Welcome back, ${res.data.name?.split(" ")[0] ?? ""}`);
       navigate(res.data.mustChangePassword ? "/lms/change-password" : "/lms/dashboard");
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
+      if (err instanceof ApiError && err.status === 403 && /deactivated/i.test(err.message)) {
+        setLoginError(INACTIVE_ACCOUNT_MESSAGE);
+      } else if (err instanceof ApiError && err.status === 403) {
         // Unverified account — pick the OTP step back up instead of dead-ending.
         setRegEmail(email);
         setRegPassword(password);
@@ -365,7 +350,7 @@ export default function LMSLogin() {
               "Real-time compliance tracking",
             ].map((item) => (
               <div key={item} className="flex items-center gap-3">
-                <div className="w-5 h-5 rounded-full bg-[#1E90FF]/15 flex items-center justify-center flex-shrink-0">
+                <div className="w-5 h-5 rounded-full bg-[#1E90FF]/15 flex items-center justify-center shrink-0">
                   <CheckCircle className="w-3 h-3 text-[#1E90FF]" />
                 </div>
                 <span className="text-white/70 text-sm">{item}</span>

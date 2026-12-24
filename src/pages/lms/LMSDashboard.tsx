@@ -27,9 +27,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { MOCK_PLATFORM_STATS, MOCK_COMPANIES } from "./mockData";
 import {
-  getEnrollments, getCompanyPeople, getCertificates, getCourses,
+  getAllEnrollments, getCompanyPeople, getAllCertificates, getCourses,
   ApiError, type EnrollmentRecord, type CompanyPerson, type CertificateRecord, type Course,
 } from "@/lib/api";
+import { formatDueDate } from "@/lib/dates";
+import { LoadError } from "./components/LoadError";
+import { openCertificatePdf } from "./components/openCertificatePdf";
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 
@@ -227,6 +230,7 @@ function ClientAdminDashboard() {
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!effectiveCompanyId) {
@@ -234,11 +238,12 @@ function ClientAdminDashboard() {
       return;
     }
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [enrollRes, peopleRes, certRes, courseRes] = await Promise.all([
-        getEnrollments(),
+        getAllEnrollments(),
         getCompanyPeople({ role: "all" }),
-        getCertificates(),
+        getAllCertificates(),
         getCourses(),
       ]);
       setEnrollments(enrollRes.data);
@@ -246,7 +251,7 @@ function ClientAdminDashboard() {
       setCertificates(certRes.data);
       setCourses(courseRes.data);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Couldn't load dashboard data.");
+      setLoadError(err instanceof ApiError ? err.message : "Couldn't load dashboard data.");
     } finally {
       setIsLoading(false);
     }
@@ -275,6 +280,9 @@ function ClientAdminDashboard() {
   const getEmployeeName = (userId: string) => peopleById.get(userId)?.name ?? `Employee #${userId}`;
   const getCourseTitle = (courseId: string) => courseById.get(courseId)?.title ?? `Course #${courseId}`;
 
+  if (loadError) return <LoadError message={loadError} onRetry={loadAll} />;
+
+  const activeEmployees = people.filter((p) => p.isActive !== false);
   const overdue = enrollments.filter((e) => e.status === "overdue");
   const completed = enrollments.filter((e) => e.status === "completed");
   const total = enrollments.length;
@@ -299,10 +307,10 @@ function ClientAdminDashboard() {
       {/* KPI Row */}
       {isLoading ? <StatGridSkeleton /> : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard icon={Users} label="Total Employees" value={people.length} sub="Active employees" color="bg-[#0F1C2E]/10 text-[#0F1C2E]" href="/lms/employees" />
+          <StatCard icon={Users} label="Total Employees" value={activeEmployees.length} sub="Active employees" color="bg-[#0F1C2E]/10 text-[#0F1C2E]" href="/lms/employees" />
           <StatCard icon={CheckCircle2} label="Completion Rate" value={`${completionRate}%`} sub={`${completed.length} of ${total} completed`} color="bg-green-100 text-green-600" />
           <StatCard icon={AlertTriangle} label="Overdue Training" value={overdue.length} sub="Requires attention" color="bg-[#0047AB]/10 text-[#1E90FF]" href="/lms/assignments" />
-          <StatCard icon={Award} label="Certs Issued" value={certificates.length} sub="Completed trainings" color="bg-amber-100 text-amber-600" href="/lms/reports" />
+          <StatCard icon={Award} label="Certs Issued" value={certificates.length} sub="Certificates awarded" color="bg-amber-100 text-amber-600" href="/lms/reports" />
         </div>
       )}
 
@@ -366,7 +374,7 @@ function ClientAdminDashboard() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-semibold text-gray-800 truncate">{getEmployeeName(e.userId)}</div>
-                  <div className="text-xs text-gray-400">{getCourseTitle(e.courseId)}</div>
+                  <div className="text-xs text-gray-400">{e.courseTitle ?? getCourseTitle(e.courseId)}</div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <Clock className="w-3.5 h-3.5 text-[#1E90FF]" />
@@ -427,6 +435,7 @@ function EmployeeDashboard() {
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!user?.id) {
@@ -434,20 +443,19 @@ function EmployeeDashboard() {
       return;
     }
     setIsLoading(true);
-    try {
-      const [enrollRes, certRes, courseRes] = await Promise.all([
-        getEnrollments({ userId: user.id }),
-        getCertificates({ userId: user.id }),
-        getCourses(),
-      ]);
-      setEnrollments(enrollRes.data);
-      setCertificates(certRes.data);
-      setCourses(courseRes.data);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Couldn't load your training.");
-    } finally {
-      setIsLoading(false);
-    }
+    setLoadError(null);
+    // independent requests: one failing must not blank out the others
+    const [enrollRes, certRes, courseRes] = await Promise.allSettled([
+      getAllEnrollments({ userId: user.id }),
+      getAllCertificates({ userId: user.id }),
+      getCourses(),
+    ]);
+    if (enrollRes.status === "fulfilled") setEnrollments(enrollRes.value.data);
+    else setLoadError(enrollRes.reason instanceof ApiError ? enrollRes.reason.message : "Couldn't load your training.");
+    if (certRes.status === "fulfilled") setCertificates(certRes.value.data);
+    else toast.error("Couldn't load your certificates.");
+    if (courseRes.status === "fulfilled") setCourses(courseRes.value.data);
+    setIsLoading(false);
   }, [user?.id]);
 
   useEffect(() => {
@@ -455,7 +463,7 @@ function EmployeeDashboard() {
   }, [loadAll]);
 
   const courseById = new Map(courses.map((c) => [c._id, c]));
-  const pending = enrollments.filter((e) => e.status !== "completed");
+  const pending = enrollments.filter((e) => e.status !== "completed" && e.status !== "waived");
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
@@ -465,7 +473,7 @@ function EmployeeDashboard() {
         <h2 className="font-display font-extrabold text-3xl uppercase mb-1">{user?.name ?? "Field Worker"}</h2>
         {isLoading ? (
           <Skeleton className="h-4 w-48 bg-white/10" />
-        ) : pending.length > 0 ? (
+        ) : loadError ? null : pending.length > 0 ? (
           <div className="flex items-center gap-2 text-[#1E90FF]">
             <AlertTriangle className="w-4 h-4" />
             <span className="text-sm font-semibold">{pending.length} training assignment{pending.length !== 1 ? "s" : ""} pending</span>
@@ -485,6 +493,8 @@ function EmployeeDashboard() {
           <div className="space-y-3">
             {Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
           </div>
+        ) : loadError ? (
+          <LoadError message={loadError} onRetry={loadAll} />
         ) : enrollments.length > 0 ? (
           <div className="space-y-3">
             {enrollments.map((e) => (
@@ -492,12 +502,12 @@ function EmployeeDashboard() {
                 <div className="bg-white rounded-xl border border-gray-100 hover:shadow-md transition-shadow cursor-pointer overflow-hidden flex">
                   <div className="flex-1 p-4 min-w-0">
                     <div className="flex items-start justify-between gap-2 mb-1">
-                      <div className="text-sm font-bold text-gray-800 leading-tight">{courseById.get(e.courseId)?.title ?? `Course #${e.courseId}`}</div>
+                      <div className="text-sm font-bold text-gray-800 leading-tight">{e.courseTitle ?? courseById.get(e.courseId)?.title ?? "Course"}</div>
                       {e.status === "completed" ? (
                         <CheckCircle2 className="w-5 h-5 text-green-500 shrink-0" />
                       ) : e.dueDate ? (
                         <Badge className="bg-[#0047AB]/10 text-[#1E90FF] border-transparent text-[10px] font-bold shrink-0">
-                          Due {new Date(e.dueDate).toLocaleDateString()}
+                          Due {formatDueDate(e.dueDate)}
                         </Badge>
                       ) : null}
                     </div>
@@ -512,7 +522,7 @@ function EmployeeDashboard() {
                         </div>
                       </div>
                     ) : (
-                      <span className="text-xs text-green-600 font-semibold">Completed · Certificate Available</span>
+                      <span className="text-xs text-green-600 font-semibold">Completed</span>
                     )}
                   </div>
                 </div>
@@ -552,7 +562,7 @@ function EmployeeDashboard() {
                   variant="ghost"
                   size="sm"
                   className="text-xs text-[#1E90FF] font-semibold hover:text-[#1E90FF] hover:bg-[#1E90FF]/5 shrink-0"
-                  onClick={() => toast.info("Certificate download coming soon")}
+                  onClick={() => openCertificatePdf(cert)}
                 >
                   Download
                 </Button>

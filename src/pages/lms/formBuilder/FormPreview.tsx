@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import type { AnswerSetRecord, FormFieldRecord, FormRecord } from "@/lib/api";
 import type { LogicAction, LogicRule } from "./types";
+import { answerEquals, evaluateLogic, isAnswerEmpty, type FieldAnswer, type FieldAnswers } from "./logic";
 
 type PreviewDevice = "desktop" | "mobile";
 
@@ -40,7 +41,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
   const pages = form.pages ?? [];
   const logic = (form.logic as LogicRule[] | undefined) ?? [];
   const [currentPageId, setCurrentPageId] = useState(pages[0]?._id ?? "");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<FieldAnswers>({});
   const [missingRequired, setMissingRequired] = useState<Set<string>>(new Set());
 
   const currentPageIndex = pages.findIndex((p) => p._id === currentPageId);
@@ -48,34 +49,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
 
   // Evaluate which fields are hidden and which are flagged/need a follow-up,
   // given the rules whose condition currently matches.
-  const { hidden, flagged, followups } = useMemo(() => {
-    const hidden = new Set<string>();
-    const flagged = new Set<string>();
-    const followups = new Set<string>();
-    for (const rule of logic) {
-      const sourceValue = answers[rule.sourceFieldId];
-      const matches = rule.condition.equals !== undefined && sourceValue === rule.condition.equals && sourceValue !== undefined && sourceValue !== "";
-      if (!matches) continue;
-      for (const action of rule.actions) {
-        if (action.type === "hide") hidden.add(action.targetId);
-        if (action.type === "show") hidden.delete(action.targetId);
-        if (action.type === "flag") flagged.add(rule.sourceFieldId);
-        if (action.type === "require_followup") followups.add(action.fieldId);
-      }
-    }
-    return { hidden, flagged, followups };
-  }, [answers, logic]);
-
-  const findSkipTarget = (): string | null => {
-    for (const rule of logic) {
-      const sourceValue = answers[rule.sourceFieldId];
-      const matches = rule.condition.equals !== undefined && sourceValue === rule.condition.equals;
-      if (!matches) continue;
-      const skip = rule.actions.find((a): a is Extract<LogicAction, { type: "skip_to" }> => a.type === "skip_to");
-      if (skip) return skip.targetPageId;
-    }
-    return null;
-  };
+  const { hidden, flagged, followups, skipTarget } = useMemo(() => evaluateLogic(logic, answers), [answers, logic]);
 
   /** Required, visible (not logic-hidden) fields on a page with no answer yet. */
   const findMissingRequired = (page: typeof currentPage): string[] => {
@@ -86,7 +60,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
       for (const field of item.fields) {
         if (hidden.has(field._id)) continue;
         if (!field.required) continue;
-        if (!(answers[field._id] ?? "").trim()) missing.push(field._id);
+        if (isAnswerEmpty(answers[field._id])) missing.push(field._id);
       }
     }
     return missing;
@@ -101,16 +75,15 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
     }
     setMissingRequired(new Set());
 
-    const skipTarget = findSkipTarget();
     if (skipTarget) { setCurrentPageId(skipTarget); return; }
     const next = pages[currentPageIndex + 1];
     if (next) setCurrentPageId(next._id);
     else toast.success("Preview complete — no response was recorded.");
   };
 
-  const setAnswer = (fieldId: string, value: string) => {
+  const setAnswer = (fieldId: string, value: FieldAnswer) => {
     setAnswers((prev) => ({ ...prev, [fieldId]: value }));
-    if (value.trim()) {
+    if (!isAnswerEmpty(value)) {
       setMissingRequired((prev) => {
         if (!prev.has(fieldId)) return prev;
         const next = new Set(prev);
@@ -121,7 +94,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
     // Surface "notify" rules as a one-off toast, matching this app's pattern
     // of simulating notifications rather than sending real ones.
     for (const rule of logic) {
-      if (rule.sourceFieldId !== fieldId || rule.condition.equals !== value) continue;
+      if (rule.sourceFieldId !== fieldId || !answerEquals(value, rule.condition.equals)) continue;
       const notify = rule.actions.find((a): a is Extract<LogicAction, { type: "notify" }> => a.type === "notify");
       if (notify) toast.info(`Would notify ${notify.role} on submission (preview only)`);
     }
@@ -132,27 +105,30 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
     const options = resolveOptions(field, answerSets);
     const isFlagged = flagged.has(field._id);
     const isMissing = missingRequired.has(field._id);
+    const stored = answers[field._id];
+    const text = typeof stored === "string" ? stored : "";
+    const ticked = Array.isArray(stored) ? stored : [];
 
     let control: React.ReactNode;
     switch (field.type) {
       case "long_text":
-        control = <Textarea value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} rows={3} className="text-sm resize-none" />;
+        control = <Textarea value={text} onChange={(e) => setAnswer(field._id, e.target.value)} rows={3} className="text-sm resize-none" />;
         break;
       case "number":
-        control = <Input type="number" value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input type="number" value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
         break;
       case "date":
-        control = <Input type="date" value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input type="date" value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
         break;
       case "datetime":
-        control = <Input type="datetime-local" value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input type="datetime-local" value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
         break;
       case "dropdown":
       case "multiple_choice":
       case "yes_no":
       case "yes_no_na":
         control = (
-          <Select value={answers[field._id] ?? ""} onValueChange={(v) => setAnswer(field._id, v)}>
+          <Select value={text} onValueChange={(v) => setAnswer(field._id, v)}>
             <SelectTrigger className="text-sm"><SelectValue placeholder="Select…" /></SelectTrigger>
             <SelectContent>{options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
           </Select>
@@ -163,7 +139,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
           <div className="space-y-1.5">
             {options.map((o) => (
               <label key={o} className="flex items-center gap-2 text-sm text-gray-700">
-                <input type="checkbox" className="accent-[#0047AB]" onChange={(e) => setAnswer(field._id, e.target.checked ? o : "")} />
+                <input type="checkbox" className="accent-[#0047AB]" checked={ticked.includes(o)} onChange={(e) => setAnswer(field._id, e.target.checked ? [...ticked, o] : ticked.filter((v) => v !== o))} />
                 {o}
               </label>
             ))}
@@ -171,7 +147,7 @@ export function FormPreview({ form, answerSets, device, onDeviceChange, onOpenPd
         );
         break;
       default:
-        control = <Input value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
     }
 
     return (

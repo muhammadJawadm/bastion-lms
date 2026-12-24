@@ -16,11 +16,12 @@ import { LMSLayout } from "./LMSLayout";
 import { toast } from "sonner";
 import {
   getForms, createForm, updateForm, deleteForm, getFormById, getFormResponses, getFormResponseById,
-  createFormAssignment, getFormAssignments, getCompanyPeople, getCompany,
+  createFormAssignment, getFormAssignments, getCompanyPeople, getCompany, duplicateForm,
   ApiError,
   type FormRecord, type FormResponseRecord, type FormFieldRecord, type CompanyPerson,
   type FormAssignmentRecord, type CompanyRecord,
 } from "@/lib/api";
+import { dueDateToIso, formatDueDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -212,7 +213,7 @@ function ResponsesModal({ form, peopleById, onClose, onOpenReport }: {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-xl rounded-2xl p-0 gap-0 max-h-[85vh] overflow-hidden flex flex-col">
-        <DialogHeader className="p-6 pb-4 border-b border-gray-100 text-left flex-shrink-0">
+        <DialogHeader className="p-6 pb-4 border-b border-gray-100 text-left shrink-0">
           <DialogTitle className="font-display font-bold text-[#0F1C2E] text-xl uppercase">{form.title} — Responses</DialogTitle>
         </DialogHeader>
         <div className="p-6 overflow-y-auto space-y-3">
@@ -247,7 +248,7 @@ function ResponsesModal({ form, peopleById, onClose, onOpenReport }: {
                       <span className={cn("font-semibold uppercase tracking-wide", a.flagged ? "text-red-500" : "text-gray-400")}>
                         {fieldLabels[a.fieldId]?.label ?? a.fieldId}:{" "}
                       </span>
-                      <span className="text-gray-700">{a.value}</span>
+                      <span className="text-gray-700">{[a.value].flat().join(", ")}</span>
                     </div>
                   ))}
                   {r.answers.length > 4 && <p className="text-[11px] text-[#0047AB] font-semibold">+{r.answers.length - 4} more — view full report</p>}
@@ -272,7 +273,7 @@ function AssignFormModal({ form, onClose }: { form: FormRecord; onClose: () => v
 
   useEffect(() => {
     getCompanyPeople({ role: "user" })
-      .then((res) => setPeople(res.data))
+      .then((res) => setPeople(res.data.filter((u) => u.isActive !== false)))
       .catch((err) => toast.error(err instanceof ApiError ? err.message : "Couldn't load employees."))
       .finally(() => setIsLoadingPeople(false));
   }, []);
@@ -283,7 +284,7 @@ function AssignFormModal({ form, onClose }: { form: FormRecord; onClose: () => v
     if (!dueDate) { toast.error("Set a due date."); return; }
     setIsPending(true);
     try {
-      await createFormAssignment({ formId: form._id, userId, dueDate: new Date(dueDate).toISOString() });
+      await createFormAssignment({ formId: form._id, userId, dueDate: dueDateToIso(dueDate) });
       toast.success("Form assigned — the employee has been notified.");
       onClose();
     } catch (err) {
@@ -369,7 +370,7 @@ function AssignmentsModal({ form, peopleById, onClose, onAssignMore }: {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg rounded-2xl p-0 gap-0 max-h-[85vh] overflow-hidden flex flex-col">
-        <DialogHeader className="p-6 pb-4 border-b border-gray-100 text-left flex-shrink-0">
+        <DialogHeader className="p-6 pb-4 border-b border-gray-100 text-left shrink-0">
           <DialogTitle className="font-display font-bold text-[#0F1C2E] text-xl uppercase">{form.title} — Assignments</DialogTitle>
         </DialogHeader>
         <div className="p-6 overflow-y-auto space-y-2 flex-1">
@@ -403,7 +404,7 @@ function AssignmentsModal({ form, peopleById, onClose, onAssignMore }: {
                       <Badge className={cn("border-transparent text-[10px] font-bold uppercase tracking-wide mb-1", ASSIGNMENT_STATUS_STYLES[status] ?? "bg-gray-100 text-gray-600")}>
                         {status}
                       </Badge>
-                      <div className="text-[11px] text-gray-400">Due {new Date(a.dueDate).toLocaleDateString()}</div>
+                      <div className="text-[11px] text-gray-400">Due {formatDueDate(a.dueDate)}</div>
                     </div>
                   </div>
                 );
@@ -423,7 +424,7 @@ function AssignmentsModal({ form, peopleById, onClose, onAssignMore }: {
 
 function resolveAnswer(answers: FormResponseRecord["answers"], fieldId: string): { value: string; flagged: boolean } {
   const a = answers.find((x) => x.fieldId === fieldId);
-  return { value: a?.value ?? "—", flagged: !!a?.flagged };
+  return { value: a ? [a.value].flat().join(", ") || "—" : "—", flagged: !!a?.flagged };
 }
 
 function ResponseReportModal({ form, responseId, peopleById, companyName, onClose }: {
@@ -515,7 +516,10 @@ function ResponseReportModal({ form, responseId, peopleById, companyName, onClos
                 {page.items.map((item) => {
                   if (item.kind === "instruction") return null;
                   if (item.kind === "table" && layout.sections.tables) {
-                    const tableRows = response.tableRows?.find((t) => t.itemId === item._id)?.rows ?? [];
+                    // stored as one entry per row, tagged with its table's id
+                    const tableRows = ((response.tableRows ?? []) as unknown as { pageItemId: string; sortOrder: number; cells: { columnId: string; value: string }[] }[])
+                      .filter((r) => r.pageItemId === item._id)
+                      .sort((a, b) => a.sortOrder - b.sortOrder);
                     return (
                       <table key={item._id} className="w-full text-xs my-2 border-collapse">
                         <thead><tr>{item.columns.map((c) => <th key={c._id} className="border border-gray-200 bg-gray-50 text-left p-1.5">{c.label}</th>)}</tr></thead>
@@ -678,9 +682,9 @@ export default function LMSForms() {
   async function handleDuplicate(form: FormRecord) {
     if (!effectiveCompanyId || !user?.id) return;
     try {
-      await createForm({ title: `${form.title} (Copy)`, description: form.description, ownerId: user.id });
+      await duplicateForm(form._id);
       await loadForms();
-      toast.success("Form duplicated — pages and fields aren't copied yet, just title and description.");
+      toast.success("Form duplicated as a draft.");
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Couldn't duplicate the form.");
     }

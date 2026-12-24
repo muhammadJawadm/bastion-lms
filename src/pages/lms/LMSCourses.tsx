@@ -30,7 +30,7 @@ import { useLMS } from "./LMSContext";
 import { LMSLayout } from "./LMSLayout";
 import { CourseSectionTabs } from "./components/CourseSectionTabs";
 import { toast } from "sonner";
-import { getCourses, createCourse, updateCourseSettings, ApiError, type Course } from "@/lib/api";
+import { getCourses, createCourse, updateCourseSettings, duplicateCourse, ApiError, type Course } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -510,18 +510,7 @@ export default function LMSCourses() {
   async function handleDuplicateCourse(course: Course) {
     if (!effectiveCompanyId || !user?.id) return;
     try {
-      const created = await createCourse({
-        title: `${course.title} (Copy)`,
-        coverImageUrl: course.coverImageUrl ?? undefined,
-      });
-      await updateCourseSettings({
-        courseId: created.data._id,
-        description: course.description,
-        category: course.category,
-        durationMinutes: course.durationMinutes,
-        issuesCertificate: course.issuesCertificate,
-        status: "draft",
-      });
+      await duplicateCourse(course._id);
       await loadCourses();
       toast.success("Course duplicated as a draft");
     } catch (err) {

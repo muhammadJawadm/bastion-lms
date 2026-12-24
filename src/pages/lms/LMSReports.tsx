@@ -22,9 +22,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  getEnrollments, getCertificates, getCompanyPeople, getCourses,
+  getAllEnrollments, getAllCertificates, getCompanyPeople, getCourses,
   ApiError, type EnrollmentRecord, type CertificateRecord, type CompanyPerson, type Course,
 } from "@/lib/api";
+import { formatDueDate } from "@/lib/dates";
 
 type ReportId = "compliance" | "overdue" | "certificates" | "employee" | "course" | "activity";
 
@@ -78,7 +79,7 @@ export default function LMSReports() {
     setLoadingCerts(true);
     try {
       const [enrollRes, peopleRes, courseRes] = await Promise.all([
-        getEnrollments(),
+        getAllEnrollments(),
         getCompanyPeople({ role: "all" }),
         getCourses(),
       ]);
@@ -91,7 +92,7 @@ export default function LMSReports() {
       setIsLoading(false);
     }
     try {
-      const certRes = await getCertificates();
+      const certRes = await getAllCertificates();
       setCertificates(certRes.data);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Couldn't load certificates.");
@@ -124,6 +125,8 @@ export default function LMSReports() {
   const overdue = useMemo(() => enrollments.filter((e) => e.status === "overdue"), [enrollments]);
   const overdueCount = overdue.length;
   const completedCount = enrollments.filter((e) => e.status === "completed").length;
+  const assignedCount = enrollments.filter((e) => e.status === "assigned").length;
+  const inProgressCount = enrollments.filter((e) => e.status === "in_progress").length;
 
   const employeeBreakdown = useMemo(() => {
     const byUser = new Map<string, { assigned: number; completed: number }>();
@@ -151,31 +154,49 @@ export default function LMSReports() {
       .sort((a, b) => b.enrolled - a.enrolled);
   }, [enrollments]);
 
+  /** The rows of the report on screen — the table and its CSV must be the same set. */
+  const visibleRows = selectedReport === "overdue" ? overdue : filtered;
+  const exportCount = selectedReport === "certificates" ? certificates.length : visibleRows.length;
+
+  const courseTitleOf = (e: EnrollmentRecord) => e.courseTitle ?? courseById.get(e.courseId) ?? e.courseId;
+
+  function downloadCsv(filename: string, rows: (string | number)[][]) {
+    // quoted so commas in names/titles can't shift columns; a leading = + - @
+    // is neutralised so a spreadsheet won't run it as a formula
+    const cell = (value: string | number) => {
+      const text = String(value);
+      return `"${(/^[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+    };
+    const csv = rows.map((r) => r.map(cell).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  /** Today's date where the admin is, not in UTC. */
+  const today = () => new Date().toLocaleDateString("en-CA");
+
   function exportCSV() {
-    if (enrollments.length === 0) {
+    if (visibleRows.length === 0) {
       toast.error("No data to export");
       return;
     }
-    const rows = [
-      ["Employee", "Course", "Status", "Progress %", "Due Date", "Completed At"],
-      ...enrollments.map((e) => [
+    downloadCsv(`bastion-lms-${selectedReport}-${today()}.csv`, [
+      ["Employee", "Course", "Status", "Progress %", "Score %", "Due Date", "Completed At"],
+      ...visibleRows.map((e) => [
         employeeById.get(e.userId)?.name ?? e.userId,
-        courseById.get(e.courseId) ?? e.courseId,
+        courseTitleOf(e),
         e.status,
         e.progressPct ?? 0,
-        e.dueDate ? new Date(e.dueDate).toLocaleDateString() : "",
+        e.score ?? "",
+        formatDueDate(e.dueDate, ""),
         e.completionAt ? new Date(e.completionAt).toLocaleDateString() : "",
       ]),
-    ];
-    const csv = rows.map((r) => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `bastion-lms-report-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Report exported");
+    ]);
+    toast.success(`Exported ${visibleRows.length} row(s)`);
   }
 
   function exportCertCSV() {
@@ -183,7 +204,7 @@ export default function LMSReports() {
       toast.error("No certificates to export");
       return;
     }
-    const rows = [
+    downloadCsv(`bastion-lms-certificates-${today()}.csv`, [
       ["Certificate #", "Employee", "Course", "Score", "Issued At", "Expires At"],
       ...certificates.map((c) => [
         c.certificateNumber ?? "",
@@ -193,15 +214,7 @@ export default function LMSReports() {
         c.issuedAt ? new Date(c.issuedAt).toLocaleDateString() : "",
         c.expiresAt ? new Date(c.expiresAt).toLocaleDateString() : "No expiry",
       ]),
-    ];
-    const csv = rows.map((r) => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `bastion-lms-certificates-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    ]);
     toast.success("Certificate report exported");
   }
 
@@ -269,6 +282,7 @@ export default function LMSReports() {
           {showExport && (
             <Button
               onClick={selectedReport === "certificates" ? exportCertCSV : exportCSV}
+              disabled={exportCount === 0}
               className="bg-[#0047AB] hover:bg-[#1E90FF] text-white font-bold text-sm uppercase tracking-wide gap-2 h-auto py-2"
             >
               <Download className="w-4 h-4" /> Export CSV
@@ -280,6 +294,8 @@ export default function LMSReports() {
         <div className="grid grid-cols-3 gap-4">
           {[
             { label: "Total Enrollments", value: enrollments.length },
+            { label: "Not Started", value: assignedCount },
+            { label: "In Progress", value: inProgressCount },
             { label: "Completed", value: completedCount },
             { label: "Overdue", value: overdueCount },
           ].map(({ label, value }) => (
@@ -432,7 +448,7 @@ export default function LMSReports() {
                   {(selectedReport === "overdue" ? overdue : filtered).map((e) => (
                     <TableRow key={e._id} className="border-gray-50">
                       <TableCell className="px-5 py-3 text-gray-700 font-medium">{employeeById.get(e.userId)?.name ?? `Employee #${e.userId}`}</TableCell>
-                      <TableCell className="px-5 py-3 text-gray-500 hidden md:table-cell">{courseById.get(e.courseId) ?? `Course #${e.courseId}`}</TableCell>
+                      <TableCell className="px-5 py-3 text-gray-500 hidden md:table-cell">{courseTitleOf(e)}</TableCell>
                       <TableCell className="px-5 py-3">
                         <div className="flex items-center gap-2">
                           <div className="w-16 bg-gray-100 rounded-full h-1.5">
@@ -447,7 +463,7 @@ export default function LMSReports() {
                         </Badge>
                       </TableCell>
                       <TableCell className="px-5 py-3 text-gray-400 text-xs hidden md:table-cell">
-                        {e.dueDate ? new Date(e.dueDate).toLocaleDateString() : "—"}
+                        {formatDueDate(e.dueDate)}
                       </TableCell>
                     </TableRow>
                   ))}

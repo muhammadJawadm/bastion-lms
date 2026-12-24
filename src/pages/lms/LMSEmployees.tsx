@@ -29,7 +29,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  getCompanyPeople, createCompanyPerson, updatePerson, resetUserPassword, getEnrollments, getCourses,
+  getCompanyPeople, createCompanyPerson, updatePerson, resetUserPassword, getAllEnrollments, getCourses,
   ApiError, type CompanyPerson, type EnrollmentRecord, type Course,
 } from "@/lib/api";
 
@@ -550,7 +550,7 @@ function EmployeeDetailDrawer({ employee, enrollments, courses, onClose, onUpdat
               {stats.enrollments.map((e) => (
                 <div key={e._id} className="flex items-center justify-between gap-3 p-3 bg-[#F4F6F9] rounded-lg">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-gray-800 truncate">{courseTitle(e.courseId)}</div>
+                    <div className="text-sm font-medium text-gray-800 truncate">{e.courseTitle ?? courseTitle(e.courseId)}</div>
                     <div className="text-[11px] text-gray-400 mt-0.5 flex items-center gap-1">
                       {e.status === "completed" ? <Award className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
                       {e.progressPct}% complete
@@ -601,7 +601,7 @@ export default function LMSEmployees() {
     try {
       const [peopleRes, enrollRes, courseRes] = await Promise.all([
         getCompanyPeople({ role: "all" }),
-        getEnrollments(),
+        getAllEnrollments(),
         getCourses(),
       ]);
       setEmployees(peopleRes.data);

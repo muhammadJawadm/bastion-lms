@@ -509,7 +509,9 @@ export function FillInTheBlankEditor({ data, onChange }: FillInTheBlankEditorPro
  */
 export interface FillInTheBlankViewerProps {
   data: FillInTheBlankData;
-  onAnswer?: (isCorrect: boolean) => void;
+  onAnswer?: (isCorrect: boolean, answers: string[]) => void;
+  /** Already-submitted answers, to show a page the learner answered earlier. */
+  initialAnswers?: string[];
   answered?: boolean;
 }
 
@@ -519,7 +521,7 @@ export interface FillInTheBlankViewerProps {
  * Renders the sentence template with inline input fields for each blank.
  * After submission, each blank is highlighted green (correct) or red (incorrect).
  */
-export function FillInTheBlankViewer({ data, onAnswer, answered: externalAnswered }: FillInTheBlankViewerProps) {
+export function FillInTheBlankViewer({ data, onAnswer, initialAnswers, answered: externalAnswered }: FillInTheBlankViewerProps) {
   /** Parsed template segments. */
   const segments = useMemo(() => parseFITBTemplate(data.template), [data.template]);
 
@@ -530,10 +532,10 @@ export function FillInTheBlankViewer({ data, onAnswer, answered: externalAnswere
   );
 
   /** Learner's typed answers, one per blank. */
-  const [answers, setAnswers] = useState<string[]>(() => Array(blankCount).fill(""));
+  const [answers, setAnswers] = useState<string[]>(() => initialAnswers ?? Array(blankCount).fill(""));
 
   /** Whether the learner has submitted. */
-  const [submitted, setSubmitted] = useState<boolean>(false);
+  const [submitted, setSubmitted] = useState<boolean>(Boolean(initialAnswers));
 
   const isAnswered: boolean = submitted || (externalAnswered ?? false);
 
@@ -552,10 +554,10 @@ export function FillInTheBlankViewer({ data, onAnswer, answered: externalAnswere
 
   /** Handle submission. */
   const handleSubmit = useCallback(() => {
-    if (isAnswered) return;
+    if (isAnswered || answers.some((a) => !a.trim())) return;
     setSubmitted(true);
     const allCorrect: boolean = answers.every((ans, i) => isBlankCorrect(i, ans));
-    onAnswer?.(allCorrect);
+    onAnswer?.(allCorrect, answers);
   }, [answers, isAnswered, isBlankCorrect, onAnswer]);
 
   return (
@@ -797,7 +799,9 @@ export function DragDropEditor({ data, onChange }: DragDropEditorProps) {
  */
 export interface DragDropViewerProps {
   data: DragDropData;
-  onAnswer?: (isCorrect: boolean) => void;
+  onAnswer?: (isCorrect: boolean, answers: string[]) => void;
+  /** Already-submitted answers, to show a page the learner answered earlier. */
+  initialAnswers?: string[];
   answered?: boolean;
 }
 
@@ -809,7 +813,7 @@ export interface DragDropViewerProps {
  *
  * After submission, blanks are highlighted green or red.
  */
-export function DragDropViewer({ data, onAnswer, answered: externalAnswered }: DragDropViewerProps) {
+export function DragDropViewer({ data, onAnswer, initialAnswers, answered: externalAnswered }: DragDropViewerProps) {
   /** Parsed template segments. */
   const segments = useMemo(() => parseFITBTemplate(data.template), [data.template]);
 
@@ -827,10 +831,10 @@ export function DragDropViewer({ data, onAnswer, answered: externalAnswered }: D
   );
 
   /** Current word placed in each blank (null = empty). */
-  const [placed, setPlaced] = useState<(string | null)[]>(() => Array(blankCount).fill(null));
+  const [placed, setPlaced] = useState<(string | null)[]>(() => initialAnswers ?? Array(blankCount).fill(null));
 
   /** Words currently in the bank (removed when placed). */
-  const [bankWords, setBankWords] = useState<string[]>(shuffledBank);
+  const [bankWords, setBankWords] = useState<string[]>(() => shuffledBank.filter((w) => !initialAnswers?.includes(w)));
 
   /** The word chip currently being dragged (desktop). */
   const draggingWord = useRef<string | null>(null);
@@ -839,7 +843,7 @@ export function DragDropViewer({ data, onAnswer, answered: externalAnswered }: D
   const [selectedWord, setSelectedWord] = useState<string | null>(null);
 
   /** Whether the learner has submitted. */
-  const [submitted, setSubmitted] = useState<boolean>(false);
+  const [submitted, setSubmitted] = useState<boolean>(Boolean(initialAnswers));
 
   const isAnswered: boolean = submitted || (externalAnswered ?? false);
 
@@ -941,7 +945,7 @@ export function DragDropViewer({ data, onAnswer, answered: externalAnswered }: D
     if (isAnswered || placed.some((p) => p === null)) return;
     setSubmitted(true);
     const allCorrect: boolean = placed.every((_, i) => isBlankCorrect(i));
-    onAnswer?.(allCorrect);
+    onAnswer?.(allCorrect, placed as string[]);
   }, [isAnswered, placed, isBlankCorrect, onAnswer]);
 
   return (

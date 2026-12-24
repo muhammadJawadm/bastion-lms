@@ -41,6 +41,16 @@ export const tokenStorage = {
   },
 };
 
+/** Fired when the server rejects the stored session, so the app can return to sign-in. */
+export const SESSION_EXPIRED_EVENT = "bastion:session-expired";
+
+export const TOKEN_STORAGE_KEY = TOKEN_KEY;
+
+function isSessionRejected(status: number, message: string): boolean {
+  if (status === 401) return true;
+  return status === 403 && (message === "Token is not valid" || message === "This account has been deactivated.");
+}
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -106,10 +116,27 @@ export async function apiFetch<T = unknown>(path: string, options: ApiFetchOptio
     const message =
       (json && (json.message || json.error)) ||
       `Request failed (${res.status})`;
+    // An expired session must send the user to sign-in, never leave a screen
+    // showing zeros as if that were the company's real data.
+    if (!options.noAuth && token && isSessionRejected(res.status, message)) {
+      tokenStorage.clear();
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
     throw new ApiError(res.status, message, json);
   }
 
   return json as T;
+}
+
+async function fetchAllPages<T>(
+  getPage: (pageNo: number) => Promise<{ data: T[] }>
+): Promise<{ data: T[] }> {
+  const all: T[] = [];
+  for (let pageNo = 1; ; pageNo += 1) {
+    const res = (await getPage(pageNo)) as { data: T[]; pagination?: { totalPages?: number } };
+    all.push(...res.data);
+    if (pageNo >= (res.pagination?.totalPages ?? 1)) return { data: all };
+  }
 }
 
 // ─── Auth ───────────────────────────────────────────────────────────────────
@@ -251,6 +278,11 @@ export function getCourses(params: { search?: string; status?: string } = {}) {
 
 export function getCourseById(id: string) {
   return apiFetch<Envelope<Course>>(`/courses/${id}`);
+}
+
+/** A full draft copy: settings, lessons, pages and quiz keys. */
+export function duplicateCourse(id: string) {
+  return apiFetch<Envelope<Course>>(`/courses/${id}/duplicate`, { method: "POST" });
 }
 
 /** companyId:null courses, flagged "added" per your own company automatically (4.8). */
@@ -499,7 +531,8 @@ export function deleteFormColumn(formId: string, pageId: string, itemId: string,
 
 export interface FormResponseAnswer {
   fieldId: string;
-  value: string;
+  /** Checkbox questions send every ticked option. */
+  value: string | string[];
   flagged?: boolean;
 }
 
@@ -520,9 +553,14 @@ export interface FormResponseRecord {
 
 export function submitFormResponse(
   formId: string,
-  input: { companyId: string; submittedBy: string; answers: { fieldId: string; value: string }[]; tableRows?: FormResponseTableRow[] }
+  input: { companyId: string; submittedBy: string; answers: { fieldId: string; value: string | string[] }[]; tableRows?: FormResponseTableRow[] }
 ) {
   return apiFetch<Envelope<FormResponseRecord>>(`/forms/${formId}/responses`, { method: "POST", body: input });
+}
+
+/** A full draft copy: pages, fields, columns and conditional rules. */
+export function duplicateForm(formId: string) {
+  return apiFetch<Envelope<FormRecord>>(`/forms/${formId}/duplicate`, { method: "POST" });
 }
 
 export function getFormResponses(formId: string) {
@@ -710,6 +748,31 @@ export interface EnrollmentRecord {
   completionAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  /** For a completed row, the title the course had when it was completed. */
+  courseTitle?: string | null;
+  currentCourseTitle?: string | null;
+  courseStatus?: "draft" | "published" | "archived" | null;
+  /** Latest quiz score in percent — separate from progress. */
+  score?: number | null;
+  completedBlockIds?: string[];
+  /** Answers for the attempt in progress (only sent to the learner). */
+  responses?: LearnerResponse[];
+}
+
+export interface LearnerResponse {
+  blockId: string;
+  response: unknown;
+  correct: boolean | null;
+}
+
+/** The server's verdict when a learner reaches the end of a course. */
+export interface CompletionResult {
+  completed: boolean;
+  reason?: "not_published" | "unanswered" | "failed";
+  message?: string;
+  score?: number | null;
+  passScore?: number;
+  missingBlockIds?: string[];
 }
 
 export function getEnrollments(params: {
@@ -740,9 +803,19 @@ export function getEnrollmentById(id: string) {
   return apiFetch<Envelope<EnrollmentRecord>>(`/enrollments/${id}`);
 }
 
+/** Every page of the list, for reports and totals that must not stop at one page. */
+export async function getAllEnrollments(params: Parameters<typeof getEnrollments>[0] = {}) {
+  return fetchAllPages((pageNo) => getEnrollments({ ...params, perPage: 100, pageNo }));
+}
+
+/** Records a quiz answer or page sign-off; quiz answers are scored by the server. */
+export function submitEnrollmentResponse(enrollmentId: string, input: { blockId: string; response: unknown }) {
+  return apiFetch<Envelope<LearnerResponse>>(`/enrollments/${enrollmentId}/responses`, { method: "POST", body: input });
+}
+
 /** A Company Admin can set status/dueDate directly (not just progressPct, which is what a mobile user's own token is limited to). Hitting progressPct:100 auto-completes and, if the course issuesCertificate, auto-issues a Certificate. */
-export function updateEnrollment(id: string, input: Partial<{ status: EnrollmentRecord["status"]; dueDate: string; progressPct: number }>) {
-  return apiFetch<Envelope<EnrollmentRecord>>(`/enrollments/${id}`, { method: "PATCH", body: input });
+export function updateEnrollment(id: string, input: Partial<{ status: EnrollmentRecord["status"]; dueDate: string; progressPct: number; completedBlockId: string; addTimeSpentMinutes: number }>) {
+  return apiFetch<Envelope<EnrollmentRecord> & { completion?: CompletionResult | null }>(`/enrollments/${id}`, { method: "PATCH", body: input });
 }
 
 export function deleteEnrollment(id: string) {
@@ -765,10 +838,21 @@ export interface CertificateRecord {
   score?: number | null;
   issuedAt?: string;
   expiresAt?: string | null;
+  pdfUrl?: string | null;
 }
 
-export function getCertificates(params: { userId?: string; courseId?: string } = {}) {
+/** Builds the PDF once; later calls return the same file. */
+export function generateCertificatePdf(id: string) {
+  return apiFetch<Envelope<CertificateRecord>>(`/certificates/${id}/generate`, { method: "POST" });
+}
+
+export function getCertificates(params: { userId?: string; courseId?: string; perPage?: string; pageNo?: string } = {}) {
   return apiFetch<Envelope<CertificateRecord[]>>(`/certificates${buildQuery(params)}`);
+}
+
+/** The endpoint pages at 10 by default; totals and reports need all of them. */
+export async function getAllCertificates(params: { userId?: string; courseId?: string } = {}) {
+  return fetchAllPages((pageNo) => getCertificates({ ...params, perPage: "100", pageNo: String(pageNo) }));
 }
 
 export function getCertificateById(id: string) {

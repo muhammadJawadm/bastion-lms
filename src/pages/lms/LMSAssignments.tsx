@@ -24,9 +24,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  getCourses, getCompanyPeople, getEnrollments, createEnrollment,
+  getCourses, getCompanyPeople, getAllEnrollments, createEnrollment,
   ApiError, type Course, type CompanyPerson, type EnrollmentRecord,
 } from "@/lib/api";
+import { dueDateToIso } from "@/lib/dates";
 
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   assigned: { label: "Not Started", color: "bg-gray-100 text-gray-500" },
@@ -72,8 +73,12 @@ function AssignModal({
     setSelectedUsers((prev) => prev.includes(id) ? prev.filter((u) => u !== id) : [...prev, id]);
   };
 
+  // only published courses can be assigned, and only to active employees
+  const assignableCourses = courses.filter((c) => c.status === "published");
+  const activePeople = people.filter((p) => p.isActive !== false);
+
   const selectAll = () => {
-    const ids = people.map((p) => p._id);
+    const ids = activePeople.map((p) => p._id);
     setSelectedUsers(ids.length === selectedUsers.length ? [] : ids);
   };
 
@@ -82,13 +87,23 @@ function AssignModal({
     if (selectedUsers.length === 0) { toast.error("Select at least one employee"); return; }
     setIsPending(true);
     try {
-      await Promise.all(selectedUsers.map((userId) =>
-        createEnrollment({ courseId: selectedCourse, userId, dueDate: dueDate || undefined })
+      const results = await Promise.allSettled(selectedUsers.map((userId) =>
+        createEnrollment({ courseId: selectedCourse, userId, dueDate: dueDate ? dueDateToIso(dueDate) : undefined })
       ));
-      onAssigned();
-      toast.success(`Assigned to ${selectedUsers.length} employee(s)`);
-      setSelectedCourse(""); setSelectedUsers([]); setDueDate("");
-      onClose();
+      const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+      const assigned = results.length - failures.length;
+      if (assigned > 0) {
+        onAssigned();
+        toast.success(`Assigned to ${assigned} employee(s)`);
+      }
+      if (failures.length) {
+        const reasons = Array.from(new Set(failures.map((f) => (f.reason instanceof ApiError ? f.reason.message : "Couldn't assign training."))));
+        reasons.forEach((reason) => toast.error(reason));
+      }
+      if (failures.length === 0) {
+        setSelectedCourse(""); setSelectedUsers([]); setDueDate("");
+        onClose();
+      }
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Couldn't assign training.");
     } finally {
@@ -110,7 +125,7 @@ function AssignModal({
                 <SelectValue placeholder="Select a course..." />
               </SelectTrigger>
               <SelectContent>
-                {courses.map((c) => (
+                {assignableCourses.map((c) => (
                   <SelectItem key={c._id} value={c._id}>
                     <span className="flex items-center gap-2">
                       {c.title}
@@ -138,11 +153,11 @@ function AssignModal({
             <div className="flex items-center justify-between">
               <Label className="text-xs font-bold text-gray-600 uppercase tracking-wide">Assign To *</Label>
               <button onClick={selectAll} className="text-xs text-[#0047AB] font-bold hover:text-[#1E90FF]">
-                {selectedUsers.length === people.length && people.length ? "Deselect All" : "Select All"}
+                {selectedUsers.length === activePeople.length && activePeople.length ? "Deselect All" : "Select All"}
               </button>
             </div>
             <div className="max-h-48 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-50">
-              {people.map((p) => (
+              {activePeople.map((p) => (
                 <label key={p._id} className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50 cursor-pointer">
                   <Checkbox
                     checked={selectedUsers.includes(p._id)}
@@ -155,7 +170,7 @@ function AssignModal({
                   </div>
                 </label>
               ))}
-              {people.length === 0 && (
+              {activePeople.length === 0 && (
                 <div className="px-3 py-4 text-center text-sm text-gray-400">No employees found</div>
               )}
             </div>
@@ -193,7 +208,7 @@ export default function LMSAssignments() {
     setIsLoading(true);
     try {
       const [enrollRes, courseRes, peopleRes] = await Promise.all([
-        getEnrollments(),
+        getAllEnrollments(),
         getCourses(),
         getCompanyPeople({ role: "user" }),
       ]);
@@ -287,7 +302,7 @@ export default function LMSAssignments() {
                 {enrollments.map((e) => {
                   const cfg = STATUS_CONFIG[e.status] ?? STATUS_CONFIG.assigned;
                   const employee = employeeById.get(e.userId);
-                  const courseTitle = courseById.get(e.courseId);
+                  const courseTitle = e.courseTitle ?? courseById.get(e.courseId);
                   return (
                     <TableRow key={e._id} className="border-gray-50">
                       <TableCell className="px-5 py-3">

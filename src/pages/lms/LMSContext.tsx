@@ -15,7 +15,17 @@
  */
 
 import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
-import { getMyProfile, tokenStorage, type AuthUser } from "@/lib/api";
+import { toast } from "sonner";
+import { getMyProfile, tokenStorage, SESSION_EXPIRED_EVENT, TOKEN_STORAGE_KEY, type AuthUser } from "@/lib/api";
+
+/** The user id inside a session token, to tell a refreshed token from a different account. */
+function tokenOwner(token: string): string | null {
+  try {
+    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export type LMSRole = "platform-admin" | "client-admin" | "employee";
 
@@ -158,6 +168,33 @@ export function LMSProvider({ children }: { children: ReactNode }) {
         setAuthUser(null);
       })
       .finally(() => setIsLoading(false));
+  }, []);
+
+  // The server rejected the session (expired or deactivated): sign out, so
+  // route guards send the user to sign-in instead of showing empty data.
+  useEffect(() => {
+    const expired = () => {
+      setAuthUser(null);
+      setImpersonation(null);
+      toast.info("Your session has ended. Please sign in again.", { id: "session-ended" });
+    };
+    // another tab signed out or signed in as someone else: don't keep showing
+    // the previous account's screens
+    const otherTab = (e: StorageEvent) => {
+      if (e.key !== TOKEN_STORAGE_KEY) return;
+      if (!e.newValue) {
+        setAuthUser(null);
+        setImpersonation(null);
+      } else if (!e.oldValue || tokenOwner(e.oldValue) !== tokenOwner(e.newValue)) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    window.addEventListener("storage", otherTab);
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+      window.removeEventListener("storage", otherTab);
+    };
   }, []);
 
   const login = useCallback((token: string, newUser: AuthUser) => {

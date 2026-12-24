@@ -15,9 +15,12 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  getEnrollments, getCertificates, getCourses,
+  getAllEnrollments, getAllCertificates, getCourses,
   ApiError, type EnrollmentRecord, type CertificateRecord, type Course,
 } from "@/lib/api";
+import { formatDueDate } from "@/lib/dates";
+import { LoadError } from "./components/LoadError";
+import { openCertificatePdf } from "./components/openCertificatePdf";
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; Icon: typeof Clock }> = {
   in_progress: { label: "In Progress", color: "bg-blue-100 text-blue-700", Icon: Clock },
@@ -34,6 +37,7 @@ export default function LMSMyTraining() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [loadingEnrollments, setLoadingEnrollments] = useState(true);
   const [loadingCerts, setLoadingCerts] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const displayName = user?.name ?? "there";
 
@@ -45,26 +49,20 @@ export default function LMSMyTraining() {
     }
     setLoadingEnrollments(true);
     setLoadingCerts(true);
-    try {
-      const [enrollRes, courseRes] = await Promise.all([
-        getEnrollments({ userId: user.id }),
-        getCourses(),
-      ]);
-      setEnrollments(enrollRes.data);
-      setCourses(courseRes.data);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Couldn't load your training.");
-    } finally {
-      setLoadingEnrollments(false);
-    }
-    try {
-      const certRes = await getCertificates({ userId: user.id });
-      setCertificates(certRes.data);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Couldn't load your certificates.");
-    } finally {
-      setLoadingCerts(false);
-    }
+    setLoadError(null);
+    // independent requests: one failing must not blank out the others
+    const [enrollRes, courseRes, certRes] = await Promise.allSettled([
+      getAllEnrollments({ userId: user.id }),
+      getCourses(),
+      getAllCertificates({ userId: user.id }),
+    ]);
+    if (enrollRes.status === "fulfilled") setEnrollments(enrollRes.value.data);
+    else setLoadError(enrollRes.reason instanceof ApiError ? enrollRes.reason.message : "Couldn't load your training.");
+    if (courseRes.status === "fulfilled") setCourses(courseRes.value.data);
+    if (certRes.status === "fulfilled") setCertificates(certRes.value.data);
+    else toast.error("Couldn't load your certificates.");
+    setLoadingEnrollments(false);
+    setLoadingCerts(false);
   }, [user?.id]);
 
   useEffect(() => {
@@ -115,6 +113,8 @@ export default function LMSMyTraining() {
             <div className="space-y-3">
               {Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
             </div>
+          ) : loadError ? (
+            <LoadError message={loadError} onRetry={loadData} />
           ) : active.length > 0 ? (
             <div className="space-y-3">
               {active.map((enrollment) => {
@@ -125,10 +125,10 @@ export default function LMSMyTraining() {
                     <div className="bg-white rounded-xl border border-gray-100 hover:border-[#0047AB]/30 hover:shadow-sm transition-all p-4 cursor-pointer group">
                       <div className="flex items-center justify-between mb-3">
                         <div className="flex-1 min-w-0">
-                          <div className="font-semibold text-[#0F1C2E] text-sm truncate">{courseById.get(enrollment.courseId)?.title ?? `Course #${enrollment.courseId}`}</div>
+                          <div className="font-semibold text-[#0F1C2E] text-sm truncate">{enrollment.courseTitle ?? courseById.get(enrollment.courseId)?.title ?? "Course"}</div>
                           {enrollment.dueDate && (
                             <div className="text-xs text-gray-400 mt-0.5">
-                              Due {new Date(enrollment.dueDate).toLocaleDateString()}
+                              Due {formatDueDate(enrollment.dueDate)}
                             </div>
                           )}
                         </div>
@@ -173,16 +173,20 @@ export default function LMSMyTraining() {
             <h3 className="font-display font-bold text-white text-xl uppercase mb-3">Completed</h3>
             <div className="space-y-2">
               {completed.map((enrollment) => (
-                <div key={enrollment._id} className="bg-white rounded-xl border border-gray-100 p-4 flex items-center gap-3">
+                <Link key={enrollment._id} href={`/lms/courses/${enrollment.courseId}`}>
+                <div className="bg-white rounded-xl border border-gray-100 p-4 flex items-center gap-3 cursor-pointer hover:border-[#0047AB]/30">
                   <CheckCircle2 className="w-5 h-5 text-green-500 flex-shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-[#0F1C2E] text-sm">{courseById.get(enrollment.courseId)?.title ?? `Course #${enrollment.courseId}`}</div>
+                    <div className="font-semibold text-[#0F1C2E] text-sm">{enrollment.courseTitle ?? courseById.get(enrollment.courseId)?.title ?? "Course"}</div>
                     {enrollment.completionAt && (
                       <div className="text-xs text-gray-400">Completed {new Date(enrollment.completionAt).toLocaleDateString()}</div>
                     )}
                   </div>
-                  <Badge className="border-transparent text-xs font-bold text-green-600 bg-green-50">100%</Badge>
+                  <Badge className="border-transparent text-xs font-bold text-green-600 bg-green-50">
+                    {enrollment.score != null ? `Score ${enrollment.score}%` : "Completed"}
+                  </Badge>
                 </div>
+                </Link>
               ))}
             </div>
           </div>
@@ -220,7 +224,7 @@ export default function LMSMyTraining() {
                     <Button
                       size="sm"
                       className="bg-[#0047AB] hover:bg-[#1E90FF] text-white text-xs font-bold gap-1 h-auto py-1.5 px-3"
-                      onClick={(e) => { e.stopPropagation(); toast.info("Certificate download coming soon"); }}
+                      onClick={(e) => { e.stopPropagation(); void openCertificatePdf(cert); }}
                     >
                       <Download className="w-3 h-3" /> PDF
                     </Button>

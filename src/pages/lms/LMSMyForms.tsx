@@ -26,6 +26,9 @@ import {
   type FormAssignmentRecord, type FormRecord, type FormFieldRecord, type AnswerSetRecord,
   type FormResponseTableRow,
 } from "@/lib/api";
+import { formatDueDate } from "@/lib/dates";
+import type { LogicRule } from "./formBuilder/types";
+import { evaluateLogic, isAnswerEmpty, type FieldAnswer, type FieldAnswers } from "./formBuilder/logic";
 
 const STATUS_BADGE: Record<string, string> = {
   assigned: "bg-gray-100 text-gray-600",
@@ -59,14 +62,18 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
   onSubmitted: () => void;
 }) {
   const { effectiveUser, effectiveCompanyId } = useLMS();
+  const logic = (form.logic as LogicRule[] | undefined) ?? [];
   const pages = form.pages ?? [];
   const [pageIndex, setPageIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<FieldAnswers>({});
   const [tableRows, setTableRows] = useState<Record<string, { cells: Record<string, string> }[]>>({});
   const [missingRequired, setMissingRequired] = useState<Set<string>>(new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const currentPage = pages[pageIndex];
+  const { hidden, followups, skipTarget } = useMemo(() => evaluateLogic(logic, answers), [logic, answers]);
+  /** Pages visited, so Previous retraces the path after a "skip to" rule. */
+  const [history, setHistory] = useState<number[]>([]);
 
   const findMissingRequired = (page: typeof currentPage): string[] => {
     if (!page) return [];
@@ -74,16 +81,17 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
     for (const item of page.items) {
       if (item.kind !== "section") continue;
       for (const field of item.fields) {
+        if (hidden.has(field._id)) continue;
         if (!field.required) continue;
-        if (!(answers[field._id] ?? "").trim()) missing.push(field._id);
+        if (isAnswerEmpty(answers[field._id])) missing.push(field._id);
       }
     }
     return missing;
   };
 
-  const setAnswer = (fieldId: string, value: string) => {
+  const setAnswer = (fieldId: string, value: FieldAnswer) => {
     setAnswers((prev) => ({ ...prev, [fieldId]: value }));
-    if (value.trim()) {
+    if (!isAnswerEmpty(value)) {
       setMissingRequired((prev) => {
         if (!prev.has(fieldId)) return prev;
         const next = new Set(prev);
@@ -120,15 +128,27 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
       return;
     }
     setMissingRequired(new Set());
-    if (pageIndex < pages.length - 1) setPageIndex((i) => i + 1);
-    else handleSubmit();
+    const target = skipTarget ? pages.findIndex((p) => p._id === skipTarget) : -1;
+    const next = target > pageIndex ? target : pageIndex + 1;
+    if (next < pages.length) {
+      setHistory((prev) => [...prev, pageIndex]);
+      setPageIndex(next);
+    } else handleSubmit();
+  };
+
+  const handleBack = () => {
+    setPageIndex(history[history.length - 1] ?? 0);
+    setHistory((prev) => prev.slice(0, -1));
   };
 
   const handleSubmit = async () => {
     if (!effectiveUser?.id || !effectiveCompanyId) return;
     setIsSubmitting(true);
     try {
-      const answerList = Object.entries(answers).map(([fieldId, value]) => ({ fieldId, value }));
+      // an answer to a question the rules have since hidden is withdrawn
+      const answerList = Object.entries(answers)
+        .filter(([fieldId, value]) => !hidden.has(fieldId) && !isAnswerEmpty(value))
+        .map(([fieldId, value]) => ({ fieldId, value }));
       const tableRowList: FormResponseTableRow[] = Object.entries(tableRows)
         .filter(([, rows]) => rows.length > 0)
         .map(([itemId, rows]) => ({
@@ -151,29 +171,33 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
   };
 
   const renderField = (field: FormFieldRecord) => {
+    if (hidden.has(field._id)) return null;
     const options = resolveOptions(field, answerSets);
     const isMissing = missingRequired.has(field._id);
+    const stored = answers[field._id];
+    const text = typeof stored === "string" ? stored : "";
+    const ticked = Array.isArray(stored) ? stored : [];
 
     let control: React.ReactNode;
     switch (field.type) {
       case "long_text":
-        control = <Textarea value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} rows={3} className="text-sm resize-none" />;
+        control = <Textarea value={text} onChange={(e) => setAnswer(field._id, e.target.value)} rows={3} className="text-sm resize-none" />;
         break;
       case "number":
-        control = <Input type="number" value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input type="number" value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
         break;
       case "date":
-        control = <Input type="date" value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input type="date" value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
         break;
       case "datetime":
-        control = <Input type="datetime-local" value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input type="datetime-local" value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
         break;
       case "dropdown":
       case "multiple_choice":
       case "yes_no":
       case "yes_no_na":
         control = (
-          <Select value={answers[field._id] ?? ""} onValueChange={(v) => setAnswer(field._id, v)}>
+          <Select value={text} onValueChange={(v) => setAnswer(field._id, v)}>
             <SelectTrigger className="text-sm"><SelectValue placeholder="Select…" /></SelectTrigger>
             <SelectContent>{options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
           </Select>
@@ -184,7 +208,7 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
           <div className="space-y-1.5">
             {options.map((o) => (
               <label key={o} className="flex items-center gap-2 text-sm text-gray-700">
-                <input type="checkbox" className="accent-[#0047AB]" checked={answers[field._id] === o} onChange={(e) => setAnswer(field._id, e.target.checked ? o : "")} />
+                <input type="checkbox" className="accent-[#0047AB]" checked={ticked.includes(o)} onChange={(e) => setAnswer(field._id, e.target.checked ? [...ticked, o] : ticked.filter((v) => v !== o))} />
                 {o}
               </label>
             ))}
@@ -192,7 +216,7 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
         );
         break;
       default:
-        control = <Input value={answers[field._id] ?? ""} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
+        control = <Input value={text} onChange={(e) => setAnswer(field._id, e.target.value)} className="text-sm" />;
     }
 
     return (
@@ -202,6 +226,7 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
         </label>
         {field.helpText && <p className="text-[11px] text-gray-400">{field.helpText}</p>}
         {control}
+        {followups.has(field._id) && <p className="text-[11px] text-amber-600">Please include follow-up details with this answer.</p>}
         {isMissing && <p className="text-[11px] text-red-500 font-semibold flex items-center gap-1"><AlertTriangle size={11} />This question is required.</p>}
       </div>
     );
@@ -283,7 +308,7 @@ function FillFormModal({ form, answerSets, onClose, onSubmitted }: {
           <div className="border-t border-gray-100 px-6 py-4 flex items-center justify-between bg-gray-50">
             <button
               disabled={pageIndex === 0}
-              onClick={() => setPageIndex((i) => Math.max(0, i - 1))}
+              onClick={handleBack}
               className="text-sm font-display font-bold text-gray-500 hover:text-gray-700 disabled:opacity-30"
             >
               ← Previous
@@ -401,7 +426,7 @@ export default function LMSMyForms() {
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-gray-800 truncate">{a.formTitle}</p>
                       <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
-                        <Clock size={11} /> Due {a.dueDate ? new Date(a.dueDate).toLocaleDateString() : "—"}
+                        <Clock size={11} /> Due {formatDueDate(a.dueDate)}
                       </p>
                     </div>
                   </div>
